@@ -30,7 +30,7 @@ if ($a === 'finalize' && is_post()) {
             if ($short) {
                 fail('Still short of components: ' . implode(', ', $short) . '.');
             }
-            $lines = array_map(fn($l) => array_intersect_key($l, array_flip(['id', 'line_kind', 'item_id', 'description', 'qty', 'site_id'])), Txn::lines((int)$t['id']));
+            $lines = array_map(fn($l) => array_intersect_key($l, array_flip(['id', 'line_kind', 'item_id', 'description', 'qty', 'site_id', 'production_date', 'expiry_date'])), Txn::lines((int)$t['id']));
             Txn::save('build_assembly', ['txn_date' => pdate('txn_date', today()), 'is_pending' => 0, 'status' => 'completed'], $lines, (int)$t['id'], ['audit_action' => 'mark_final']);
             flash('success', 'Build completed and posted.');
         } catch (UserError $e) {
@@ -123,7 +123,21 @@ foreach ($bom as &$c) {
 }
 unset($c);
 
-handle_post(function () use ($pageKey, $itemId, $siteId, $qtyBuild, $bom, $short, $edit, $editLines) {
+// v43: an assembly that keeps dates is built with its production and expiry dates (the components are taken first in,
+// first out)
+$lotAsm = $itemId && Lots::itemTracked($itemId);
+$asmLot = function (string $date) use ($lotAsm, $itemId): array {
+    if (!$lotAsm) {
+        return [];
+    }
+    $code = item_cache($itemId)['code'] ?? 'the assembly';
+    $prod = Lots::date(p('production_date') ?: $date, 'production date for ' . $code);
+    $exp = Lots::date(p('expiry_date'), 'expiry date for ' . $code);
+    Lots::check($prod, $exp, $code, true, $date);
+    return ['production_date' => $prod, 'expiry_date' => $exp];
+};
+
+handle_post(function () use ($pageKey, $itemId, $siteId, $qtyBuild, $bom, $short, $edit, $editLines, $asmLot) {
     if (p('do') === 'refresh') {
         return;
     }
@@ -148,7 +162,7 @@ handle_post(function () use ($pageKey, $itemId, $siteId, $qtyBuild, $bom, $short
             }
         }
         $it = item_cache($itemId);
-        $lines = [['id' => $ids['item'], 'line_kind' => 'item', 'item_id' => $itemId, 'qty' => $qtyBuild, 'description' => $it['name'], 'site_id' => $siteId]];
+        $lines = [['id' => $ids['item'], 'line_kind' => 'item', 'item_id' => $itemId, 'qty' => $qtyBuild, 'description' => $it['name'], 'site_id' => $siteId] + $asmLot(pdate('txn_date', today()))];
         foreach ($bom as $c) {
             $lines[] = ['id' => $ids['comp'][(int)$c['id']] ?? null, 'line_kind' => 'component', 'item_id' => (int)$c['id'], 'qty' => $c['need'], 'description' => $c['name'], 'site_id' => $siteId];
         }
@@ -177,7 +191,7 @@ handle_post(function () use ($pageKey, $itemId, $siteId, $qtyBuild, $bom, $short
         fail('There are not enough components at this site. Save the build as pending, or transfer / receive the components first.');
     }
     $it = item_cache($itemId);
-    $lines = [['line_kind' => 'item', 'item_id' => $itemId, 'qty' => $qtyBuild, 'description' => $it['name'], 'site_id' => $siteId]];
+    $lines = [['line_kind' => 'item', 'item_id' => $itemId, 'qty' => $qtyBuild, 'description' => $it['name'], 'site_id' => $siteId] + $asmLot(pdate('txn_date', today()))];
     foreach ($bom as $c) {
         $lines[] = ['line_kind' => 'component', 'item_id' => (int)$c['id'], 'qty' => $c['need'], 'description' => $c['name'], 'site_id' => $siteId];
     }
@@ -214,6 +228,10 @@ if (!$assemblies) {
   <?= input_field('memo', 'Memo', fv('memo', $edit), ['class' => Classes::ready() ? 'col-md-5' : 'col-md-8']) ?>
   <?= Classes::field(fv('class_id', $edit), 'col-md-3') ?>
   <?php if ($edit): ?><?= input_field('reason', 'Reason for the change', fv('reason'), ['class' => 'col-md-8', 'extra' => 'maxlength="255" placeholder="Recorded in the audit trail"']) ?><?php endif; ?>
+  <?php if ($lotAsm): ?>
+  <?= input_field('production_date', 'Production date of the assemblies', fv('production_date', null, $editHead['production_date'] ?? fv('txn_date', $edit, today())), ['type' => 'date', 'class' => 'col-6 col-md-3']) ?>
+  <?= input_field('expiry_date', 'Expiry date of the assemblies', fv('expiry_date', null, $editHead['expiry_date'] ?? ''), ['type' => 'date', 'class' => 'col-6 col-md-3', 'required' => true]) ?>
+  <?php endif; ?>
   <div class="col-md-4 small d-flex align-items-end">On hand at site: <strong class="ms-1"><?= qty($onHandAsm) ?></strong>, build point <?= qty($asm['build_point'] ?? 0) ?></div>
 </div></div>
 <div class="card mb-3"><table class="table table-sm mb-0">
@@ -244,7 +262,7 @@ if (!$assemblies) {
   <?php if (Access::can($pageKey, 'create')): ?><input type="hidden" name="save_new" value=""><button class="btn btn-outline-primary" title="Build this one and start another with empty fields"
     onclick="this.form.querySelector('[name=do]').value='build';this.form.save_new.value='1'"><i class="bi bi-plus-lg"></i> Build &amp; New</button><?php endif; ?>
 <?php endif; ?>
-<p class="small text-muted mt-2">Building reduces component quantities and increases the assembly quantity. The component cost (plus any labor on the bill of materials) becomes the assembly's value, so there is no gain or loss.</p>
+<p class="small text-muted mt-2">Building reduces component quantities and increases the assembly quantity. The component cost (plus any labor on the bill of materials) becomes the assembly's value, so there is no gain or loss.<?= Lots::on() ? ' Components that keep production and expiry dates are taken oldest first.' : '' ?></p>
 </form>
 <?php
 layout_end();

@@ -27,6 +27,12 @@ final class Stock
      */
     public static array $settlements = [];
 
+    /**
+     * v43: how the last movement was split over production / expiry date groups: [[prod, exp, qty, total], ...]
+     * (qty and total signed as moved). A transfer passes it to the movement that brings the stock in at the other site.
+     */
+    public static array $lastLots = [];
+
     public static function isTracked(?string $itemType): bool
     {
         return in_array($itemType, self::TRACKED, true);
@@ -176,8 +182,9 @@ final class Stock
      *    on an item with no stock;
      *  - an issue that goes below zero takes out what is left plus the shortfall at the last average.
      */
-    public static function move(int $txnId, ?int $lineId, string $date, int $itemId, int $siteId, float $qty, ?float $unitCost = null, float $valueChange = 0.0, ?float $exactTotal = null): float
+    public static function move(int $txnId, ?int $lineId, string $date, int $itemId, int $siteId, float $qty, ?float $unitCost = null, float $valueChange = 0.0, ?float $exactTotal = null, ?array $lots = null): float
     {
+        self::$lastLots = [];
         if ($exactTotal !== null && abs($qty) > 0.000001) {
             $unitCost = abs($exactTotal / $qty);
         }
@@ -236,18 +243,36 @@ final class Stock
         }
 
         DB::run('UPDATE items SET avg_cost = :a WHERE id = :i', ['a' => round($newAvg, 4), 'i' => $itemId]);
-        DB::insert('inventory_movements', [
-            'txn_id'      => $txnId,
-            'txn_line_id' => $lineId,
-            'txn_date'    => $date,
-            'item_id'     => $itemId,
-            'site_id'     => $siteId,
-            'qty'         => $qty,
-            'unit_cost'   => round($cost, 4),
-            'total_cost'  => $total,
-            'qty_after'   => $newQty,
-            'avg_after'   => round($newAvg, 4),
-        ]);
+        // v43: the production / expiry date groups of the movement: one row per group, the value shared by quantity
+        $portions = Lots::ready() ? self::lotPortions($txnId, $lineId, $date, $itemId, $siteId, $qty, $lots) : [[null, null, $qty]];
+        $doneQty = 0.0;
+        $doneTotal = 0.0;
+        $after = $totalQty;
+        foreach ($portions as $k => [$prod, $exp, $pq]) {
+            $last = $k === array_key_last($portions);
+            $pTotal = $last ? r2($total - $doneTotal) : (abs($qty) > 0.000001 ? r2($total * $pq / $qty) : $total);
+            $after += $pq;
+            $row = [
+                'txn_id'      => $txnId,
+                'txn_line_id' => $lineId,
+                'txn_date'    => $date,
+                'item_id'     => $itemId,
+                'site_id'     => $siteId,
+                'qty'         => $pq,
+                'unit_cost'   => round($cost, 4),
+                'total_cost'  => $pTotal,
+                'qty_after'   => $last ? $newQty : round($after, 4),
+                'avg_after'   => round($newAvg, 4),
+            ];
+            if (Lots::ready()) {
+                $row['production_date'] = $prod;
+                $row['expiry_date'] = $exp;
+            }
+            DB::insert('inventory_movements', $row);
+            $doneQty += $pq;
+            $doneTotal += $pTotal;
+            self::$lastLots[] = [$prod, $exp, $pq, $pTotal];
+        }
         if (abs($settle) >= 0.005) {
             // the shortfall settled: a value-only movement of the same line, charged to cost of goods sold by the posting
             DB::insert('inventory_movements', [
@@ -263,6 +288,61 @@ final class Stock
             self::resync([$itemId]);
         }
         return $total;
+    }
+
+    /**
+     * v43: the date groups a movement goes to, [[prod, exp, signed qty], ...]:
+     *  - $lots given (a transfer arriving): the same groups, in the same shares;
+     *  - the line has dates: all of it to that group;
+     *  - stock going out of an item that keeps dates, with no group chosen: first in, first out (Lots::fifo);
+     *  - otherwise: no dates.
+     */
+    private static function lotPortions(int $txnId, ?int $lineId, string $date, int $itemId, int $siteId, float $qty, ?array $lots): array
+    {
+        if (abs($qty) < 0.000001) {
+            return [[null, null, $qty]];
+        }
+        if ($lots) {
+            $sum = array_sum(array_map(fn($l) => abs((float)$l[2]), $lots));
+            if ($sum > 0.000001) {
+                $out = [];
+                $done = 0.0;
+                foreach (array_values($lots) as $k => $l) {
+                    $pq = $k === count($lots) - 1 ? round($qty - $done, 4) : round($qty * abs((float)$l[2]) / $sum, 4);
+                    $done += $pq;
+                    $out[] = [$l[0] ?: null, $l[1] ?: null, $pq];
+                }
+                return $out;
+            }
+        }
+        if ($lineId) {
+            $l = DB::row('SELECT production_date, expiry_date FROM transaction_lines WHERE id = :id', ['id' => $lineId]);
+            if ($l && ($l['production_date'] || $l['expiry_date'])) {
+                return [[$l['production_date'] ?: null, $l['expiry_date'] ?: null, $qty]];
+            }
+        }
+        // stock going out with no group chosen: first in, first out over the groups the site holds (an item that never
+        // had dates has only "no dates", so nothing changes for it, and tracking switched off later keeps the groups right)
+        if ($qty < 0) {
+            // a sale left to first in, first out passes over expired stock when expired stock may not be sold
+            $skipBefore = null;
+            if (Lots::blockExpired() && in_array((string)DB::value('SELECT txn_type FROM transactions WHERE id = :t', ['t' => $txnId]), ['invoice', 'sales_receipt', 'pos_sale'], true)) {
+                $skipBefore = $date;
+            }
+            // v44: what the other lines of the document still to be moved take from the groups they name is left for them
+            $reserved = [];
+            if ($lineId) {
+                foreach (DB::all('SELECT l.production_date AS p, l.expiry_date AS e, SUM(l.qty) AS q FROM transaction_lines l JOIN transactions t ON t.id = l.txn_id
+                                   WHERE l.txn_id = :t AND l.item_id = :i AND l.id <> :l AND l.qty > 0 AND COALESCE(l.site_id, t.site_id) = :s
+                                     AND (l.production_date IS NOT NULL OR l.expiry_date IS NOT NULL)
+                                     AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.txn_line_id = l.id)
+                                   GROUP BY l.production_date, l.expiry_date', ['t' => $txnId, 'i' => $itemId, 'l' => $lineId, 's' => $siteId]) as $r) {
+                    $reserved[Lots::key($r['p'] ?: null, $r['e'] ?: null)] = (float)$r['q'];
+                }
+            }
+            return array_map(fn($p) => [$p[0], $p[1], -$p[2]], Lots::fifo($itemId, $siteId, -$qty, $skipBefore, $reserved));
+        }
+        return [[null, null, $qty]];
     }
 
     /**

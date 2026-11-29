@@ -148,7 +148,7 @@ final class VoucherPdf
     /**
      * The PDF file.
      * $sigs: slot => signature row (with 'strokes' JSON) drawn on its line; empty for the unsigned voucher.
-     * $opt: 'kind' => 'original' | 'signed' | 'preview', 'version' => n, 'saved_at' => 'Y-m-d H:i:s', 'model' => model
+     * $opt: 'kind' => 'original' | 'signed' | 'preview' | 'print' (v44: Save as PDF), 'version' => n, 'saved_at' => 'Y-m-d H:i:s', 'model' => model
      */
     public static function build(array $t, array $sigs = [], array $opt = []): string
     {
@@ -272,6 +272,7 @@ final class VoucherPdf
         $note = match ($kind) {
             'signed'   => 'Electronically signed copy, version ' . (int)($opt['version'] ?? 1) . ', saved ' . $saved . '. ' . count($sigs) . ' of ' . count($slots) . ' lines signed.',
             'original' => 'Original unsigned copy, kept ' . $saved . '.',
+            'print'    => 'Saved as PDF ' . $saved . ($sigs ? ', with ' . count($sigs) . ' of ' . count($slots) . ' lines signed' : '') . '.',
             default    => 'Voucher copy for review, printed ' . $saved . '.',
         };
         $ref = $m['title'] . ' ' . $m['no'];

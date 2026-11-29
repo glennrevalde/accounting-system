@@ -1,12 +1,112 @@
 <?php
 declare(strict_types=1);
 
+/** v43: the production and expiry dates of an opening quantity (required when the item keeps dates) */
+function item_opening_lot(int $itemId, string $code, string $date): array
+{
+    Lots::flush();
+    if (!Lots::itemTracked($itemId)) {
+        return [];
+    }
+    $prod = Lots::date(p('opening_production_date'), 'production date of the opening quantity');
+    $exp = Lots::date(p('opening_expiry_date'), 'expiry date of the opening quantity');
+    Lots::check($prod, $exp, $code, true, $date);
+    return ['production_date' => $prod, 'expiry_date' => $exp];
+}
+
 require_once APP_ROOT . '/modules/txn/_common.php';
 
 $pageKey = 'inv.items';
 $a = g('a');
 $typeLabels = QuickAdd::ITEM_TYPES;
 $viewCosts = Access::viewCosts();
+
+// v44: "Add new unit of measure" from the item form's U/M box: a U/M set with its base unit and, if wanted, more units,
+// made in the window over the item form, then chosen on it (the U/M Set List keeps them all)
+if ($a === 'uom_new') {
+    Access::requirePage('inv.uom');
+    Access::require('inv.uom', 'create');
+    $kinds = ['count' => 'Count (pieces, packs, crates)', 'weight' => 'Weight', 'volume' => 'Volume', 'length' => 'Length', 'time' => 'Time', 'other' => 'Other'];
+    handle_post(function () use ($kinds) {
+        $clean = fn($v, int $max): string => mb_substr(trim(preg_replace('/\s+/u', ' ', (string)$v) ?? ''), 0, $max);
+        $name = $clean(p('name'), 60);
+        $base = $clean(p('base_unit'), 20);
+        $baseName = $clean(p('base_name'), 60);
+        $kind = (string)p('uom_kind', 'count');
+        if ($name === '') {
+            fail('Enter the name of the unit of measure.');
+        }
+        if ($base === '') {
+            fail('Enter the code of the base unit, the unit the stock is counted in (for example kg or pc).');
+        }
+        if (!isset($kinds[$kind])) {
+            $kind = 'other';
+        }
+        if (DB::value('SELECT name FROM uom_sets WHERE LOWER(name) = LOWER(:n)', ['n' => $name])) {
+            fail('There is already a unit of measure called "' . $name . '". Choose it from the list instead.');
+        }
+        $units = [['code' => $base, 'name' => $baseName !== '' ? $baseName : $name, 'factor' => 1.0, 'is_base' => 1]];
+        $seen = [mb_strtolower($base) => true];
+        foreach ((array)($_POST['units'] ?? []) as $r) {
+            $code = $clean($r['code'] ?? '', 20);
+            $uname = $clean($r['name'] ?? '', 60);
+            $factor = to_num($r['factor'] ?? '');
+            if ($code === '' && $uname === '' && !$factor) {
+                continue;
+            }
+            if ($code === '') {
+                fail('Enter the code of every other unit (for example box or sack).');
+            }
+            if (isset($seen[mb_strtolower($code)])) {
+                fail('The unit "' . $code . '" is given twice. Each unit of a U/M set needs its own code.');
+            }
+            if ($factor <= 0) {
+                fail('Enter how many ' . $base . ' one ' . $code . ' holds (more than zero).');
+            }
+            $seen[mb_strtolower($code)] = true;
+            $units[] = ['code' => $code, 'name' => $uname !== '' ? $uname : $code, 'factor' => round($factor, 6), 'is_base' => 0];
+        }
+        $id = DB::tx(function () use ($name, $kind, $base, $units) {
+            $sid = DB::insert('uom_sets', ['name' => $name, 'uom_kind' => $kind, 'base_unit' => $base, 'is_active' => 1]);
+            foreach ($units as $k => $u) {
+                DB::insert('uom_units', ['set_id' => $sid, 'code' => $u['code'], 'name' => $u['name'], 'factor' => $u['factor'], 'is_base' => $u['is_base'],
+                    'is_sales_default' => $u['is_base'], 'is_purchase_default' => $u['is_base'], 'sort_order' => $k]);
+            }
+            return $sid;
+        });
+        Audit::log('create', 'inv', 'uom_set', (int)$id, $name, ['page_key' => 'inv.uom', 'snapshot' => ['name' => $name, 'kind' => $kind, 'base_unit' => $base,
+            'units' => implode(', ', array_map(fn($u) => $u['code'] . ' = ' . rtrim(rtrim(number_format($u['factor'], 6, '.', ''), '0'), '.') . ' ' . $base, $units))]]);
+        QuickAdd::finish('uom', (int)$id);
+        flash('success', 'Unit of measure "' . $name . '" added.');
+        redirect(url('inv.uom'));
+    });
+    layout_start('New unit of measure');
+    $rows = (array)($_POST['units'] ?? []);
+    $rows = array_values($rows) + array_fill(0, 3, []);
+    ?>
+    <form method="post" class="card qa-form-card"><?= csrf_field() ?>
+      <div class="card-body row g-2">
+        <?= input_field('name', 'Name', fv('name', null, QuickAdd::prefill()), ['class' => 'col-md-5', 'required' => true, 'extra' => 'maxlength="60" autofocus placeholder="e.g. Crates"']) ?>
+        <?= input_field('base_unit', 'Base unit (code)', fv('base_unit'), ['class' => 'col-6 col-md-3', 'required' => true, 'extra' => 'maxlength="20" placeholder="e.g. kg" id="uqBase"']) ?>
+        <?= input_field('base_name', 'Base unit name', fv('base_name'), ['class' => 'col-6 col-md-4', 'extra' => 'maxlength="60" placeholder="e.g. Kilogram"']) ?>
+        <?= select_field('uom_kind', 'Kind', $kinds, fv('uom_kind', null, 'count'), ['class' => 'col-md-5']) ?>
+        <div class="col-12 small text-muted">The stock, costs and reports of the item are kept in the base unit. Add other units only if the item is also bought or sold in them.</div>
+        <div class="col-12"><div class="table-responsive"><table class="table table-sm align-middle mb-1 uq-units">
+          <thead><tr><th>Other unit (code)</th><th>Name</th><th class="num">Base units in one</th></tr></thead>
+          <tbody>
+          <?php foreach ($rows as $i => $r): ?>
+            <tr><td><input class="form-control form-control-sm" name="units[<?= (int)$i ?>][code]" value="<?= h($r['code'] ?? '') ?>" maxlength="20" placeholder="e.g. sack" aria-label="Code of the other unit"></td>
+              <td><input class="form-control form-control-sm" name="units[<?= (int)$i ?>][name]" value="<?= h($r['name'] ?? '') ?>" maxlength="60" placeholder="e.g. Sack of 25 kg" aria-label="Name of the other unit"></td>
+              <td><input class="form-control form-control-sm text-end" name="units[<?= (int)$i ?>][factor]" value="<?= h($r['factor'] ?? '') ?>" inputmode="decimal" placeholder="e.g. 25" aria-label="Base units in one"></td></tr>
+          <?php endforeach; ?>
+          </tbody></table></div></div>
+        <div class="col-12"><?= save_buttons('Add unit of measure') ?></div>
+      </div>
+    </form>
+    <?php
+    layout_end();
+    return;
+}
 
 if ($a === 'new' || $a === 'edit') {
     $it = null;
@@ -53,6 +153,10 @@ if ($a === 'new' || $a === 'edit') {
             'build_point' => pnum('build_point'),
             'is_active' => p('is_active', '1') === '1' ? 1 : 0,
         ];
+        // v43: an inventory item has production and expiry dates unless it is marked as not expiring
+        if (Lots::ready() && $tracked && Lots::on()) {
+            $d['track_expiry'] = p('no_expiry', '0') === '1' ? 0 : 1;
+        }
         if (Access::viewCosts()) {
             $d['cost'] = round(pnum('cost'), 4);
         }
@@ -166,7 +270,7 @@ if ($a === 'new' || $a === 'edit') {
                     ], [[
                         'line_kind' => 'item', 'item_id' => $id, 'qty' => $oq, 'rate' => round($unit, 4), 'amount' => $ov,
                         'site_id' => pint('opening_site_id'), 'description' => 'Opening balance',
-                    ]], null, ['reason' => 'Opening balance']);
+                    ] + item_opening_lot($id, $d['code'], pdate('opening_date', today()))], null, ['reason' => 'Opening balance']);
                 }
             }
             $it = ['id' => $id];
@@ -210,7 +314,8 @@ if ($a === 'new' || $a === 'edit') {
           $uomMap[$sid] = array_map(fn($u) => ['id' => (int)$u['id'], 'code' => $u['code'], 'name' => $u['name'], 'factor' => (float)$u['factor'], 'base' => (int)$u['is_base']], Uom::units((int)$sid));
       }
       ?>
-      <?php if ($uomSets): ?>
+      <?php $uomAdd = isset(QuickAdd::allowed()['uom']); ?>
+      <?php if ($uomSets || $uomAdd): ?>
         <?= select_field('uom_set_id', 'Unit of measure (U/M set)', $uomSets, $curSet ?: '', ['blank' => 'Single unit', 'class' => 'col-md-3', 'extra' => 'id="uomSet" data-sets="' . h(json_encode($uomMap)) . '"']) ?>
         <?= select_field('sales_uom_id', 'Sales unit', Uom::unitOptions($curSet ?: null), fv('sales_uom_id', $it), ['blank' => 'Base unit', 'class' => 'col-md-2', 'extra' => 'id="salesUom"']) ?>
         <?= select_field('purchase_uom_id', 'Purchase unit', Uom::unitOptions($curSet ?: null), fv('purchase_uom_id', $it), ['blank' => 'Base unit', 'class' => 'col-md-2', 'extra' => 'id="purchUom"']) ?>
@@ -262,12 +367,17 @@ if ($a === 'new' || $a === 'edit') {
       </div></div>
       <?php endif; ?>
     </div></div>
-    <?php if ($uomSets): ?>
+    <?php if ($uomSets || $uomAdd): ?>
     <script>
     (function () {
       var set = document.getElementById('uomSet');
       if (!set) return;
       var sets = JSON.parse(set.dataset.sets || '{}');
+      if (Array.isArray(sets)) sets = {};
+      // v44: a unit of measure added from the box ("Add new unit of measure") brings its units
+      document.addEventListener('gs:quickadd', function (e) {
+        if (e.detail && e.detail.kind === 'uom') sets[e.detail.id] = e.detail.units || [];
+      });
       function fill(sel, units, keep) {
         sel.innerHTML = '<option value="">Base unit</option>';
         (units || []).forEach(function (u) {
@@ -347,6 +457,9 @@ if ($a === 'new' || $a === 'edit') {
       <?= input_field('reorder_point', 'Reorder point (min)', fv('reorder_point', $it, '0'), ['type' => 'number', 'class' => 'col-md-2']) ?>
       <?= input_field('max_stock', 'Maximum stock', fv('max_stock', $it, '0'), ['type' => 'number', 'class' => 'col-md-2']) ?>
       <?php if ($type === 'assembly'): ?><?= input_field('build_point', 'Build point', fv('build_point', $it, '0'), ['type' => 'number', 'class' => 'col-md-2']) ?><?php endif; ?>
+      <?php if (Lots::on()): ?>
+        <?= check_field('no_expiry', 'Does not expire (no production and expiry dates)', fv('no_expiry', null, $it && isset($it['track_expiry']) ? ((int)$it['track_expiry'] === 1 ? 0 : 1) : 0), 'col-md-4') ?>
+      <?php endif; ?>
       <?php if ($it): ?>
         <div class="col-md-2"><div class="form-label">On hand</div><div class="fw-semibold"><?= qty(Stock::onHand((int)$it['id'])) ?></div></div>
         <?php if ($viewCosts): ?><div class="col-md-2"><div class="form-label">Average cost</div><div class="fw-semibold"><?= money($it['avg_cost']) ?></div></div><?php endif; ?>
@@ -354,6 +467,10 @@ if ($a === 'new' || $a === 'edit') {
         <div class="col-12 small text-muted mt-2">Opening balance (optional) — posted as an inventory adjustment against Opening Balance Equity.</div>
         <?= input_field('opening_qty', 'Quantity on hand', fv('opening_qty', null, '0'), ['type' => 'number', 'class' => 'col-md-2']) ?>
         <?= input_field('opening_value', 'Total value', fv('opening_value', null, '0'), ['type' => 'number', 'class' => 'col-md-2']) ?>
+        <?php if (Lots::on()): ?>
+        <?= input_field('opening_production_date', 'Production date', fv('opening_production_date'), ['type' => 'date', 'class' => 'col-6 col-md-2']) ?>
+        <?= input_field('opening_expiry_date', 'Expiry date', fv('opening_expiry_date'), ['type' => 'date', 'class' => 'col-6 col-md-2']) ?>
+        <?php endif; ?>
         <?= input_field('opening_date', 'As of', fv('opening_date', null, today()), ['type' => 'date', 'class' => 'col-md-2']) ?>
         <?= select_field('opening_site_id', 'Site', Lookup::sites(), fv('opening_site_id', null, array_key_first(Lookup::sites())), ['class' => 'col-md-2']) ?>
       <?php endif; ?>

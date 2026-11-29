@@ -1,0 +1,128 @@
+G-SMaRT Accounting - version 43 (2027-02-18)
+=============================================
+
+This package holds only the files that were added or changed since version 42.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+1. Back up the database.
+2. Run database/migrations/2027_02_18_production_expiry_dates.sql on it
+   (phpMyAdmin: Import; Navicat: Execute SQL File). It works on MySQL 5.5 and
+   can be run a second time. It adds:
+    - transaction_lines.production_date and expiry_date (empty)
+    - inventory_movements.production_date and expiry_date (empty), with two
+      indexes for the look-ups by date group
+    - items.track_expiry (1 = the item keeps dates; 1 for every item)
+    - the settings track_expiry (off), expiry_warn_days (30) and
+      block_expired_sales (off)
+    - the reports Expiring and Expired Items and Stock by Production and Expiry
+      Date, for the roles that may open Inventory Valuation Summary
+   Nothing is deleted and no amount or quantity changes. With several
+   companies, run it on every company's database (Super Admin: Companies >
+   Update databases).
+3. Press Ctrl+F5 once in the browser (the style sheet changed and there is a
+   new script, assets/js/lots.js).
+4. To start: System Administration > Company, Security & Closing Date >
+   Inventory and POS > tick "Track inventory production date and expiry date"
+   and save. Until then nothing changes on any page.
+
+What is new: Production and Expiry Dates
+----------------------------------------
+For perishable goods. Stock is kept by date group: item + site + production
+date + expiry date. Costing is unchanged (weighted average per item; every
+group is valued at the item's average cost).
+
+Settings (Inventory and POS)
+ - Track inventory production date and expiry date: on or off. Off: no date
+   columns anywhere, nothing required in purchases or sales.
+ - Warn about stock expiring within (days): 30 as standard.
+ - Do not allow selling stock that has expired: a sale naming an expired group
+   is refused; a sale left to first in, first out passes over expired stock;
+   the POS does not offer it.
+
+Stock coming in (dates required for every item that keeps dates)
+ - Receive Items, Receive Items and Enter Bills, Enter Bills, Write Checks:
+   Production date and Expiry date on each line of the Items tab. A new line
+   takes the dates of the line above; changing the dates of a line updates the
+   lines below that took theirs from above. Every date stays editable.
+ - Checks: the expiry date may not be before the production date, and the
+   production date may not be after the date of the document.
+ - Also: Enter Bill for Received Items keeps the received dates; adjustments
+   that add stock; the opening quantity of a new item; Build Assemblies
+   (dates of the assemblies); Disassemble / Process Items (dates of each
+   output, an empty production date becomes the order date); customer credit
+   memos that return goods to stock (optional there).
+
+Stock going out (Production / expiry date column)
+ - Create Invoices, Enter Sales Receipts, Create Batch Invoices, supplier
+   debit memos and Transfer Inventory: the groups of the site are listed, oldest
+   first, with quantity and days left ("Exp. 12/01/2026 (prod. 11/01/2026): 60
+   on hand, expires in 9 days"), or First in, first out (the standard: stock
+   with no dates first, then the oldest production date, split over groups as
+   needed).
+ - A transfer keeps the dates at the other site.
+ - The dates are shown and printed under each line of the documents.
+
+Inventory adjustments
+ - Per Item: All dates, oldest first / a group (its quantity becomes Qty on
+   hand, so a negative adjustment takes the group you choose) / New dates...
+ - Per Batch: one row per group of an item, and Add stock with dates.
+ - Physical Inventory Count: each group is counted on its own.
+
+Point of Sale
+ - POS Register: an item with stock in two or more dated groups is listed once
+   per group, with its expiry and production dates and the days left; the cart
+   keeps them apart; POS returns go back to their group.
+ - FB POS: first in, first out, also for the items of item groups.
+
+Items
+ - Does not expire (no production and expiry dates): for goods with no dates.
+ - Production date and Expiry date of the opening quantity of a new item.
+
+Watching expiry
+ - Home dashboard: Stock expiring within N days (and the expired groups still
+   on hand).
+ - Inventory Center: a card Production and expiry dates for the item; the
+   dates in its transaction history.
+ - Inventory Reports > Expiring and Expired Items (as of a date, within the
+   warning period, expired only, or 7 to 180 days; with a chart of the value).
+ - Inventory Reports > Stock by Production and Expiry Date (every group by item
+   and site, with the status: Expired, Expiring soon, Good, No dates).
+
+Notes
+ - Stock received before the dates were tracked is "No dates".
+ - Utilities: Verify & Rebuild Data works the date groups out again from the
+   documents; a line left to first in, first out may then take another group
+   when documents of the same day were entered in another order.
+
+Files
+-----
+New:
+  app/Lots.php                               date groups: checks, first in
+                                             first out, labels, look-ups
+  modules/api/lots.php                       the date groups of items at a site
+  assets/js/lots.js                          the date columns of the forms
+  database/migrations/2027_02_18_production_expiry_dates.sql
+  assets/manual/img/inv_expiry__*.jpg, rpt_expiring_items__report.jpg,
+  rpt_stock_by_lot__report.jpg               User's Manual pictures
+  UPGRADE_v43.txt
+Changed:
+  app/Stock.php, app/Posting.php, app/Processing.php, app/Settings.php,
+  app/Schema.php, app/registry.php, app/Report.php, app/reports/inventory.php
+  modules/txn/_common.php, modules/txn/_grids.php, modules/txn/page.php
+  modules/vendors/receive.php, modules/vendors/bill_received.php
+  modules/customers/batch_invoices.php
+  modules/inventory/adjust.php, build.php, process.php, physical_count.php,
+  transfers.php, items.php, center.php
+  modules/pos/register.php, modules/pos/receipts.php
+  modules/admin/settings.php, modules/home/dashboard.php
+  assets/css/app.css
+  database/schema.sql, database/accounting_system.sql,
+  database/accounting_system_clean.sql   (new installs)
+  views/manual/chapters/07-inventory.html (Production and expiry dates, and
+  the two reports), 05-customers.html, 06-vendors.html, 08-point-of-sale.html,
+  09-banking.html, 11-administration.html, views/manual/manual.json,
+  views/manual/search.json
+  README.md

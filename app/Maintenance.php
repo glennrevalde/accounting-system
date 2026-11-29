@@ -55,8 +55,14 @@ final class Maintenance
         $assetIds = array_map('intval', DB::column("SELECT DISTINCT COALESCE(asset_account_id, :d) FROM items WHERE item_type IN ('inventory','assembly')", ['d' => Accts::get('inventory_asset')]));
         [$iIn, $iP] = DB::in('a', $assetIds ?: [0]);
         $invGl = (float)DB::value("SELECT COALESCE(SUM(debit - credit),0) FROM journal_lines WHERE account_id IN $iIn", $iP);
-        $add('Inventory ledger matches the inventory movements', abs($invGl - $mv) < 0.05,
-            'Ledger ' . money($invGl) . ', movements ' . money($mv), 'Rebuild data recalculates inventory costs.');
+        // v46: what the variance is made of, and which part Rebuild Data cannot change (app/InvRecon.php)
+        $invOk = abs($invGl - $mv) < 0.05;
+        $made = $invOk ? '' : InvRecon::summary();
+        $add('Inventory ledger matches the inventory movements', $invOk,
+            'Ledger ' . money($invGl) . ', movements ' . money($mv) . ', variance ' . money(r2($invGl - $mv)) . ($made !== '' ? '. ' . $made : ''),
+            'Rebuild data posts again only the transactions that move stock. Journal entries, opening balances and account lines posted to the inventory account, '
+            . 'and items that are not stocked but use the inventory account, must be corrected on the transaction or the item: '
+            . 'Inventory Reports > Inventory GL Variance lists them (Fixed by: By hand) with what to do.');
 
         // v31: a site with movements but no quantity row is counted too (that is how the quantities used to drift)
         $qtyBad = DB::all(
@@ -219,6 +225,22 @@ final class Maintenance
                 try {
                     foreach ($txns as $t) {
                         Posting::post((int)$t['id']);
+                    }
+                } finally {
+                    Posting::$stockCheck = true;
+                    Posting::$replaying = false;
+                }
+                // v46: the transactions with an item that is not stocked in the inventory account are posted again too, so an
+                // item whose account was corrected on the Item List posts to its new account
+                $done = array_flip(array_map(fn($t) => (int)$t['id'], $txns));
+                Posting::$stockCheck = false;
+                Posting::$replaying = true;
+                try {
+                    foreach (InvRecon::repostable() as $rid) {
+                        if (!isset($done[$rid])) {
+                            Posting::post($rid);
+                            $summary['reposted'] = ($summary['reposted'] ?? 0) + 1;
+                        }
                     }
                 } finally {
                     Posting::$stockCheck = true;

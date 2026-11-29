@@ -56,6 +56,9 @@ function line_discount(array $l): string
 /**
  * Normalises item lines posted from a grid.
  * $mode = sales | purchase ; $ctx = ['customer_id' => ..., 'site_id' => ...]
+ * v43: $ctx['lots'] = 'in' (stock coming in: production and expiry dates typed, required when $ctx['lots_required']),
+ *      'out' (stock going out: a date group chosen, or first in first out), or absent (no dates on this document);
+ *      $ctx['txn_date']: the date of the document (a production date cannot be later).
  */
 function parse_item_lines(array $rows, string $mode, array $ctx = []): array
 {
@@ -125,6 +128,17 @@ function parse_item_lines(array $rows, string $mode, array $ctx = []): array
         if ($base['id'] === null) {
             unset($base['id']);
         }
+        // v43: production and expiry dates of the line (items that keep them, when tracking is on)
+        // (with tracking off the dates are left out, so editing an older document keeps the dates it has)
+        if (!empty($ctx['lots']) && Lots::on() && $itemId) {
+            $label = ($item['code'] ?? 'an item') . ($desc !== '' && $desc !== ($item['code'] ?? '') ? ' (' . $desc . ')' : '');
+            $base += Lots::fromRow($r, $itemId, (string)$ctx['lots'], !empty($ctx['lots_required']) && ($qtyEntered > 0), $label, $ctx['txn_date'] ?? null);
+            $lotSite = $base['site_id'] ?: (int)($ctx['site_id'] ?? 0);
+            if ($ctx['lots'] === 'out' && $lotSite && ($base['production_date'] || $base['expiry_date'])) {
+                Lots::checkOut($itemId, $lotSite, $base['production_date'], $base['expiry_date'], round($qtyEntered * ($uomId ? Uom::factor($uomId) : 1.0), 4),
+                    $label, $ctx['txn_id'] ?? null, $mode === 'sales');
+            }
+        }
         // a line of an item group shown as the items in it ("View item details"): it stays part of its group
         if ($groupsOn && !empty($r['group_ref']) && !empty($r['group_item_id']) && in_array($r['group_role'] ?? '', ['member', 'variance'], true)) {
             $base += ['group_item_id' => (int)$r['group_item_id'], 'group_ref' => (int)$r['group_ref'], 'group_qty' => to_num($r['group_qty'] ?? 0),
@@ -143,6 +157,8 @@ function parse_item_lines(array $rows, string $mode, array $ctx = []): array
             $src = array_map('intval', array_filter(explode(',', (string)($r['group_src_ids'] ?? '')), 'strlen'));
             unset($base['id']);
             $base['source_line_id'] = null;
+            // the items of a group are taken first in, first out (v43)
+            unset($base['production_date'], $base['expiry_date']);
             $expanded = ItemGroups::expand($item, $base, $gq, $grate, $discAmt, $taxId, $ctx['customer_id'] ?? null, $ref, $keep, $src);
             foreach ($expanded as $e) {
                 $out[] = $e;
@@ -151,6 +167,7 @@ function parse_item_lines(array $rows, string $mode, array $ctx = []): array
             continue;
         }
         if ($type === 'group') {
+            unset($base['production_date'], $base['expiry_date']);
             $members = DB::all('SELECT ic.qty, i.* FROM item_components ic JOIN items i ON i.id = ic.component_item_id WHERE ic.parent_item_id = :p', ['p' => $itemId]);
             foreach ($members as $m) {
                 $q = ($qty ?: 1) * (float)$m['qty'];
@@ -210,6 +227,10 @@ function parse_item_lines(array $rows, string $mode, array $ctx = []): array
             'tax_amount'      => r2($amount * tax_rate($taxId) / 100),
         ]);
         $prevAmount = $amount;
+    }
+    // v44: a sale takes from each production / expiry date group at most what the site holds of it
+    if ($mode === 'sales' && ($ctx['lots'] ?? null) === 'out') {
+        Lots::checkSaleLines($out, !empty($ctx['site_id']) ? (int)$ctx['site_id'] : null, !empty($ctx['txn_id']) ? (int)$ctx['txn_id'] : null, $ctx['txn_date'] ?? null);
     }
     return $out;
 }
@@ -333,7 +354,7 @@ function txn_common_actions(string $pageKey, array $types): bool
         }
         return false;
     }
-    if (!in_array($a, ['view', 'print', 'void', 'delete', 'email', 'close', 'reopen', 'sign', 'sign_request', 'sign_revoke', 'sign_reset', 'sign_pdf'], true)) {
+    if (!in_array($a, ['view', 'print', 'pdf', 'void', 'delete', 'email', 'close', 'reopen', 'sign', 'sign_request', 'sign_revoke', 'sign_reset', 'sign_pdf'], true)) {
         return false;
     }
     $id = (int)g('id');
@@ -360,6 +381,16 @@ function txn_common_actions(string $pageKey, array $types): bool
             Audit::log('print', Txn::module($t['txn_type']), 'transaction', $id, Txn::ref($t), ['page_key' => $pageKey]);
             render_txn_print($t);
             return true;
+        case 'pdf':
+            // v44: Save as PDF of the Check Voucher, the Cash Voucher and the Journal Voucher (the same PDF as the signed copies)
+            Access::require($pageKey, 'print');
+            if (!voucher_pdf_ok($t)) {
+                redirect(Txn::url($t, 'print'));
+            }
+            Audit::log('print', Txn::module($t['txn_type']), 'transaction', $id, Txn::ref($t), ['page_key' => $pageKey, 'reason' => 'Saved as PDF']);
+            $model = VoucherPdf::model($t);
+            $name = preg_replace('/[^A-Za-z0-9]+/', '_', ucwords(strtolower($model['title']))) . '_' . ($t['txn_no'] ?: $id) . '.pdf';
+            Signatures::send(VoucherPdf::build($t, Signatures::ready() ? Signatures::active($id) : [], ['kind' => 'print', 'model' => $model]), $name, true);
         case 'email':
             Access::require($pageKey, 'print');
             $email = '';
@@ -419,6 +450,60 @@ function txn_common_actions(string $pageKey, array $types): bool
             }
     }
     return false;
+}
+
+/**
+ * v43: the production and expiry dates of each line of a transaction, as shown under its description: line id =>
+ * "Prod. 10/01/2026, Exp. 12/01/2026", or the date groups the stock was taken from (first in, first out), with the
+ * quantity of each when there are several.
+ */
+function lot_notes(int $txnId): array
+{
+    if (!Lots::ready()) {
+        return [];
+    }
+    $out = [];
+    // a transfer takes a group out of one site and puts it in at the other (the net is nil): the quantity moved is shown
+    $rows = DB::all('SELECT txn_line_id, production_date, expiry_date, SUM(qty) AS q,
+                            SUM(CASE WHEN qty < 0 THEN -qty ELSE 0 END) AS q_out, SUM(CASE WHEN qty > 0 THEN qty ELSE 0 END) AS q_in
+                       FROM inventory_movements
+                      WHERE txn_id = :t AND txn_line_id IS NOT NULL
+                      GROUP BY txn_line_id, production_date, expiry_date ORDER BY txn_line_id, production_date, expiry_date', ['t' => $txnId]);
+    $by = [];
+    $dated = [];
+    foreach ($rows as $r) {
+        if (abs((float)$r['q']) < 0.00005) {
+            if (abs((float)$r['q_out'] - (float)$r['q_in']) < 0.00005 && (float)$r['q_out'] >= 0.00005) {
+                $r['q'] = $r['q_out'];
+            } else {
+                continue;
+            }
+        }
+        $by[(int)$r['txn_line_id']][] = $r;
+        if ($r['production_date'] || $r['expiry_date']) {
+            $dated[(int)$r['txn_line_id']] = true;
+        }
+    }
+    // only the lines that touched a dated group (an item that never had dates shows nothing)
+    $by = array_intersect_key($by, $dated);
+    foreach ($by as $lineId => $groups) {
+        // a transfer moves each group out and in again: one entry per group is enough
+        $seen = [];
+        $parts = [];
+        foreach ($groups as $g) {
+            $k = $g['production_date'] . '|' . $g['expiry_date'];
+            if (isset($seen[$k])) {
+                continue;
+            }
+            $seen[$k] = true;
+            $parts[] = Lots::label($g['production_date'] ?: null, $g['expiry_date'] ?: null) . (count($groups) > 1 ? ' (' . qty(abs((float)$g['q'])) . ')' : '');
+        }
+        $out[$lineId] = implode('; ', $parts);
+    }
+    foreach (DB::all('SELECT id, production_date, expiry_date FROM transaction_lines WHERE txn_id = :t AND (production_date IS NOT NULL OR expiry_date IS NOT NULL)', ['t' => $txnId]) as $l) {
+        $out[(int)$l['id']] ??= Lots::label($l['production_date'] ?: null, $l['expiry_date'] ?: null);
+    }
+    return $out;
 }
 
 function entity_name(array $t): string
@@ -535,6 +620,9 @@ function render_txn_view(array $t, string $pageKey): void
     }
     if (Access::can($pageKey, 'print')) {
         $actions[] = btn_link(Txn::url($t, 'print') . (g('lines') === 'details' ? '&lines=details' : ''), 'Print', 'btn-outline-secondary', 'printer');
+        if (voucher_pdf_ok($t)) {
+            $actions[] = btn_link(Txn::url($t, 'pdf'), 'Save as PDF', 'btn-outline-secondary', 'file-earmark-pdf');
+        }
         if ($t['customer_id'] || $t['vendor_id']) {
             $actions[] = btn_link(Txn::url($t, 'email'), 'Email', 'btn-outline-secondary', 'envelope');
         }
@@ -688,7 +776,7 @@ function render_txn_view(array $t, string $pageKey): void
           <?php endforeach; ?>
           </div>
         </div></div>
-        <?php if ($lines): ?>
+        <?php if ($lines): $lotNotes = lot_notes($id); ?>
         <?= $groupSwitch !== '' ? '<div class="mb-2">' . $groupSwitch . '</div>' : '' ?>
         <div class="card mb-3"><div class="table-responsive"><table class="table table-sm mb-0">
           <thead><tr>
@@ -716,7 +804,7 @@ function render_txn_view(array $t, string $pageKey): void
               <tr class="<?= (int)$l['is_closed'] ? 'text-muted' : '' ?>">
                 <td><?= h($l['item_code'] ?: ($l['account_code'] ? $l['account_code'] . ' - ' . $l['account_name'] : '')) ?><?= $l['line_kind'] === 'component' ? ' <span class="badge text-bg-light">component</span>' : '' ?></td>
                 <td><?= h($l['description']) ?><?= !empty($l['_group']) ? '<div class="small text-muted group-members">Item group: ' . h(implode(', ', array_map(fn($m) => qty($m['qty']) . ' ' . ($m['item_code'] ?: $m['description']), $l['_members']))) . '</div>'
-                    : (!empty($l['group_ref']) && !empty($l['group_item_id']) ? '<div class="small text-muted">In item group ' . h((string)(item_cache((int)$l['group_item_id'])['code'] ?? '')) . '</div>' : '') ?><?= (int)$l['is_billable'] ? ' <span class="badge text-bg-info">billable</span>' : '' ?><?= $l['billed_txn_id'] ? ' <span class="small">billed on ' . Txn::link((int)$l['billed_txn_id']) . '</span>' : '' ?></td>
+                    : (!empty($l['group_ref']) && !empty($l['group_item_id']) ? '<div class="small text-muted">In item group ' . h((string)(item_cache((int)$l['group_item_id'])['code'] ?? '')) . '</div>' : '') ?><?= (int)$l['is_billable'] ? ' <span class="badge text-bg-info">billable</span>' : '' ?><?= $l['billed_txn_id'] ? ' <span class="small">billed on ' . Txn::link((int)$l['billed_txn_id']) . '</span>' : '' ?><?= !empty($l['id']) && isset($lotNotes[(int)$l['id']]) ? '<div class="small lot-note"><i class="bi bi-calendar2-week"></i> ' . h($lotNotes[(int)$l['id']]) . '</div>' : '' ?></td>
                 <td class="num"><?= $l['item_type'] === 'subtotal' ? '' : line_qty($l) ?></td>
                 <td class="num"><?= $l['item_type'] === 'subtotal' ? '' : line_rate($l) ?></td>
                 <td class="num"><?= line_discount($l) ?></td>
@@ -818,11 +906,18 @@ function render_txn_view(array $t, string $pageKey): void
     layout_end();
 }
 
+/** v44: the vouchers that can be saved as a PDF: Check Voucher (Write Checks), Cash Voucher, Journal Voucher */
+function voucher_pdf_ok(array $t): bool
+{
+    return in_array($t['txn_type'], Signatures::TYPES, true);
+}
+
 function render_txn_print(array $t): void
 {
     layout_start(Txn::ref($t), ['bare' => true, 'no_title' => true]);
     ?>
-    <div class="no-print mb-2 text-center"><button class="btn btn-primary btn-sm" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
+    <div class="no-print mb-2 text-center print-toolbar"><button class="btn btn-primary btn-sm" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
+      <?php if (voucher_pdf_ok($t)): ?><a class="btn btn-outline-primary btn-sm" href="<?= h(Txn::url($t, 'pdf')) ?>"><i class="bi bi-file-earmark-pdf"></i> Save as PDF</a><?php endif; ?>
       <a class="btn btn-outline-secondary btn-sm" href="<?= h(Txn::url($t)) ?>">Back</a></div>
     <?php
     txn_print_body($t);
@@ -1180,8 +1275,8 @@ function txn_print_body(array $t): void
       <table class="table table-sm">
         <thead><tr><th>Item</th><th>Description</th><th class="num">Qty</th><?php if (!$qtyOnly): ?><th class="num">Rate</th><th class="num">Amount</th><?php endif; ?></tr></thead>
         <tbody>
-        <?php $qtySum = 0.0; foreach ($lines as $l): if ($l['line_kind'] === 'component') { continue; } $qtySum += (float)$l['qty']; ?>
-          <tr><td><?= h($l['item_code'] ?: $l['account_name']) ?></td><td><?= h($l['description']) ?><?= line_discount($l) !== '' && $l['item_type'] !== 'discount' ? ' (less ' . line_discount($l) . ')' : '' ?></td>
+        <?php $qtySum = 0.0; $lotNotes = lot_notes((int)$t['id']); foreach ($lines as $l): if ($l['line_kind'] === 'component') { continue; } $qtySum += (float)$l['qty']; ?>
+          <tr><td><?= h($l['item_code'] ?: $l['account_name']) ?></td><td><?= h($l['description']) ?><?= line_discount($l) !== '' && $l['item_type'] !== 'discount' ? ' (less ' . line_discount($l) . ')' : '' ?><?= isset($lotNotes[(int)$l['id']]) ? '<div class="small lot-note">' . h($lotNotes[(int)$l['id']]) . '</div>' : '' ?></td>
             <td class="num"><?= $l['item_type'] === 'subtotal' ? '' : line_qty($l) ?></td><?php if (!$qtyOnly): ?><td class="num"><?= line_rate($l) ?></td><td class="num"><?= money($l['amount']) ?></td><?php endif; ?></tr>
         <?php endforeach; ?>
         <?php if ($qtyOnly): ?><tr class="fw-semibold"><td colspan="2">Total quantity</td><td class="num"><?= qty($qtySum) ?></td></tr><?php endif; ?>

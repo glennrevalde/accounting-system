@@ -10,6 +10,16 @@ if ($a === 'print') {
     // POS documents print as till receipts
     redirect(url('pos.register', ['a' => 'receipt', 'id' => (int)g('id'), 'reprint' => 1]));
 }
+/** v43: a returned line goes back into the production / expiry date group it was sold from */
+function pos_return_lot(int $saleLineId): array
+{
+    if (!Lots::ready() || !$saleLineId) {
+        return [];
+    }
+    [$prod, $exp] = Lots::ofLine($saleLineId);
+    return ['production_date' => $prod, 'expiry_date' => $exp];
+}
+
 if (txn_common_actions($pageKey, ['pos_sale', 'pos_return'])) {
     return;
 }
@@ -72,7 +82,7 @@ if ($a === 'return') {
                     'discount_pct' => 0, 'amount' => $amount, 'tax_code_id' => $m['tax_code_id'],
                     'tax_amount' => r2($amount * tax_rate($m['tax_code_id'] ? (int)$m['tax_code_id'] : null) / 100),
                     'site_id' => $terminal['site_id'], 'source_line_id' => $isVar ? null : $m['id'],
-                ];
+                ] + pos_return_lot($isVar ? 0 : (int)$m['id']);
             }
         }
         foreach ($lines as $l) {
@@ -92,7 +102,7 @@ if ($a === 'return') {
                 'discount_pct' => $l['discount_pct'], 'amount' => $amount, 'tax_code_id' => $l['tax_code_id'],
                 'tax_amount' => r2($amount * tax_rate($l['tax_code_id'] ? (int)$l['tax_code_id'] : null) / 100),
                 'site_id' => $terminal['site_id'], 'source_line_id' => $l['id'],
-            ];
+            ] + pos_return_lot((int)$l['id']);
         }
         if (!$rows) {
             fail('Enter the quantities being returned.');
@@ -118,7 +128,7 @@ if ($a === 'return') {
             $saved = Txn::load($rid);
             return Txn::save('pos_return', ['txn_date' => $saved['txn_date'], 'status' => 'completed'], array_map(fn($l) => array_intersect_key($l, array_flip([
                 'id', 'line_kind', 'item_id', 'account_id', 'description', 'qty', 'rate', 'discount_pct', 'discount_amount', 'amount', 'tax_code_id', 'tax_amount', 'site_id', 'source_line_id',
-                'group_item_id', 'group_ref', 'group_qty', 'group_rate', 'group_role',
+                'group_item_id', 'group_ref', 'group_qty', 'group_rate', 'group_role', 'production_date', 'expiry_date',
             ])), Txn::lines($rid)), $rid, ['reason' => p('reason'), 'approved_by' => $approver['username'] ?? null, 'audit_action' => 'refund']);
         });
         flash('success', 'Return processed. Refund: ' . money($total));

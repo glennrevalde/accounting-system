@@ -4,9 +4,9 @@ declare(strict_types=1);
 /** Inventory reports. */
 
 /** The active stock items, one or all, narrowed by the report's item filters (category, item type, preferred supplier) */
-function inv_items(?int $itemId = null, array $f = []): array
+function inv_items(?int $itemId = null, array $f = [], bool $withInactive = false): array
 {
-    $sql = "SELECT i.*, v.name AS vendor FROM items i LEFT JOIN vendors v ON v.id = i.preferred_vendor_id WHERE i.item_type IN ('inventory','assembly') AND i.is_active = 1";
+    $sql = "SELECT i.*, v.name AS vendor FROM items i LEFT JOIN vendors v ON v.id = i.preferred_vendor_id WHERE i.item_type IN ('inventory','assembly')" . ($withInactive ? '' : ' AND i.is_active = 1');
     $p = [];
     if ($itemId) {
         $sql .= ' AND i.id = :i';
@@ -14,6 +14,18 @@ function inv_items(?int $itemId = null, array $f = []): array
     }
     $sql .= Report::itemCond($f, 'i.id', $p);
     return DB::all($sql . ' ORDER BY i.code', $p);
+}
+
+/** v45: the accounts that hold the value of the stock (app/InvRecon.php) */
+function inv_asset_accounts(): array
+{
+    return InvRecon::accounts();
+}
+
+/** v45: the balance of the inventory asset accounts and the value of all the stock, as of a date */
+function inv_gl_and_stock(string $asof): array
+{
+    return InvRecon::totals($asof);
 }
 
 /** The item filters every inventory report offers */
@@ -117,7 +129,8 @@ Report::define('inv_valuation_summary', [
         $rows = [];
         $totVal = 0.0;
         $totRetail = 0.0;
-        $items = inv_items($f['item_id'], $f);
+        // v45: an inactive item that still has stock or value is listed too (it is part of the inventory account)
+        $items = inv_items($f['item_id'], $f, true);
         foreach ($items as $i) {
             $p = $pos[(int)$i['id']] ?? ['qty' => 0.0, 'value' => 0.0];
             $totVal += $p['value'];
@@ -131,7 +144,7 @@ Report::define('inv_valuation_summary', [
             $retail = $p['qty'] * (float)$i['sales_price'];
             $avg = isset($p['unit']) && $p['unit'] !== null ? round($p['unit'], 4) : (abs($p['qty']) > 0.00001 ? round($p['value'] / $p['qty'], 4) : '');
             $rows[] = [
-                'item' => $i['code'], 'desc' => $i['name'], 'qty' => $p['qty'],
+                'item' => $i['code'], 'desc' => $i['name'] . ((int)$i['is_active'] === 1 ? '' : ' (inactive)'), 'qty' => $p['qty'],
                 'avg' => $avg, 'value' => r2($p['value']),
                 'pct' => $totVal ? round($p['value'] / $totVal * 100, 1) : 0, 'price' => (float)$i['sales_price'], 'retail' => r2($retail),
                 'pct_retail' => $totRetail ? round($retail / $totRetail * 100, 1) : 0,
@@ -142,10 +155,19 @@ Report::define('inv_valuation_summary', [
         if ($siteId) {
             $notes = 'Site: <strong>' . h(inv_sites($siteId)[$siteId]) . '</strong>. The quantities are this site\'s; each is valued at the item\'s weighted average cost of all sites (costs are averaged across the sites).';
         } elseif (Access::viewCosts()) {
-            $assetIds = array_unique(array_filter(array_map('intval', array_merge(DB::column("SELECT DISTINCT asset_account_id FROM items WHERE asset_account_id IS NOT NULL"), [Accts::get('inventory_asset')]))));
-            [$in, $pp] = DB::in('ia', $assetIds ?: [0]);
-            $gl = r2(DB::value("SELECT COALESCE(SUM(debit - credit),0) FROM journal_lines WHERE account_id IN $in AND txn_date <= :d", $pp + ['d' => $f['asof']]));
-            $notes = 'Inventory asset account(s) per ledger: <strong>' . money($gl) . '</strong>' . (abs($gl - $totVal) < 0.01 ? ' — agrees with the total asset value.' : ' — <span class="text-danger">differs (check journal entries posted directly to the inventory account).</span>');
+            // v45: the ledger is compared with the value of all the stock (every item, every site); with an item filter the
+            // total above is only part of it, so the comparison says so
+            [$gl, $stock] = inv_gl_and_stock($f['asof']);
+            $dummy = [];
+            $filtered = !empty($f['item_id']) || Report::itemCond($f, 'i.id', $dummy) !== '';
+            $var = r2($gl - $stock);
+            $link = Report::link('rpt.inv_gl_variance', ['asof' => $f['asof']]);
+            $notes = 'Inventory asset account(s) per ledger: <strong>' . money($gl) . '</strong>. Stock value of all items: <strong>' . money($stock) . '</strong>'
+                . ($filtered ? ' (the total above is for the items chosen only)' : '') . '. '
+                . (abs($var) < 0.01
+                    ? 'The ledger agrees with the stock.'
+                    : '<span class="text-danger">Variance: <strong>' . money($var) . '</strong>, the ledger ' . ($var > 0 ? 'is higher' : 'is lower') . ' than the stock.</span>'
+                      . ($link ? ' <a href="' . h($link) . '">Show the transactions that make the variance</a>.' : ' Inventory Reports > Inventory GL Variance lists the transactions that make it.'));
         }
         return [
             'columns' => [['key' => 'item', 'label' => 'Item'], ['key' => 'desc', 'label' => 'Description'], ['key' => 'qty', 'label' => 'On hand', 'type' => 'qty'],
@@ -155,6 +177,76 @@ Report::define('inv_valuation_summary', [
             'rows' => $rows,
             'totals' => ['item' => 'TOTAL', 'value' => r2($totVal), 'pct' => 100, 'retail' => r2($totRetail), 'pct_retail' => 100],
             'notes' => $notes,
+        ];
+    },
+]);
+
+/**
+ * v45: Inventory GL Variance: the transactions that make the inventory asset account(s) differ from the value of the
+ * stock. For every transaction up to the date, what it posted to the inventory asset accounts and what it added to or
+ * took from the value of the stock (its inventory movements); the ones where the two are not the same are listed, with
+ * what most likely caused it. Their variances add up to the difference between the ledger and the stock.
+ */
+Report::define('inv_gl_variance', [
+    'filters' => ['asof'],
+    'extra_filters' => [
+        'kind' => ['Show', fn() => ['person' => 'Needs a person to correct it (Rebuild Data cannot)', 'rebuild' => 'Put right by Rebuild Data',
+            'gl' => 'Posted to the inventory account, no stock moved', 'stock' => 'Stock moved, not in the inventory account',
+            'both' => 'Ledger and stock value differ'], 'Every transaction with a variance'],
+    ],
+    'checks' => ['hide_small' => 'Leave out rounding (under 1.00)'],
+    'sortable' => false,
+    'run' => function (array $f): array {
+        $asof = $f['asof'];
+        $want = (string)($f['kind'] ?? '');
+        [$gl, $stock] = InvRecon::totals($asof);
+        $rows = [];
+        $tot = ['date' => 'TOTAL', 'gl' => 0.0, 'stock' => 0.0, 'var' => 0.0];
+        $counts = ['person' => 0, 'rebuild' => 0];
+        $sums = ['person' => 0.0, 'rebuild' => 0.0];
+        $causes = [];
+        foreach (InvRecon::rows($asof) as $r) {
+            if (($f['hide_small'] ?? '') === '1' && abs($r['var']) < 1) {
+                continue;
+            }
+            $who = $r['fixable'] ? 'rebuild' : 'person';
+            $counts[$who]++;
+            $sums[$who] += $r['var'];
+            if ($want !== '' && !in_array($want, [$who, $r['kind']], true)) {
+                continue;
+            }
+            $causes[$r['cause']] = true;
+            $t = $r['txn'];
+            $rows[] = [
+                'date' => $r['date'], 'type' => $t ? Txn::label($t['txn_type']) : 'Missing transaction', 'num' => $t['txn_no'] ?? ('#' . $r['id']),
+                'name' => $t['party'] ?? '', 'memo' => $t['memo'] ?? '', 'acct' => implode(', ', $r['accounts']),
+                'gl' => $r['gl'], 'stock' => $r['stock'], 'var' => $r['var'], 'why' => $r['why'], 'fix' => $r['fixable'] ? 'Rebuild Data' : 'By hand',
+                '_links' => $t ? ['num' => Report::txnLink(['txn_type' => $t['txn_type'], 'id' => $r['id']])] : [],
+                '_class' => $r['fixable'] ? 'gv-stock-row' : 'gv-gl-row',
+            ];
+            $tot['gl'] += $r['gl'];
+            $tot['stock'] += $r['stock'];
+            $tot['var'] += $r['var'];
+        }
+        foreach (['gl', 'stock', 'var'] as $k) {
+            $tot[$k] = r2($tot[$k]);
+        }
+        $var = r2($gl - $stock);
+        $listed = $want === '' && ($f['hide_small'] ?? '') !== '1';
+        $notes = 'As of ' . fdate($asof) . ': inventory asset account(s) per ledger <strong>' . money($gl) . '</strong>, stock value of all items <strong>' . money($stock)
+            . '</strong>, variance <strong>' . money($var) . '</strong>' . (abs($var) < 0.005 ? ' (the ledger agrees with the stock)' : '') . '. '
+            . 'Each line is a transaction whose amount in the inventory account(s) (' . h(implode(', ', DB::column('SELECT CONCAT(code, \' \', name) FROM accounts WHERE id IN (' . implode(',', array_map('intval', InvRecon::accounts() ?: [0])) . ') ORDER BY code'))) . ') '
+            . 'is not the value of the stock it moved; Variance = Per ledger less Stock value.'
+            . ($counts['person'] ? ' <span class="text-danger"><strong>' . $counts['person'] . ' need a person to correct them, ' . money(r2($sums['person'])) . ' in all: Rebuild Data only posts again the transactions that move stock, so it cannot change these.</strong></span>' : '')
+            . ($counts['rebuild'] ? ' ' . $counts['rebuild'] . ' are put right by Utilities: Rebuild Data, ' . money(r2($sums['rebuild'])) . ' in all.' : '')
+            . ($listed && abs($tot['var'] - $var) >= 0.01 ? ' <span class="text-danger">The lines add up to ' . money($tot['var']) . ', not to the whole variance: Utilities: Verify Data checks the books.</span>' : '');
+        return [
+            'columns' => [['key' => 'date', 'label' => 'Date', 'type' => 'date'], ['key' => 'type', 'label' => 'Type'], ['key' => 'num', 'label' => 'Num'],
+                ['key' => 'name', 'label' => 'Name'], ['key' => 'memo', 'label' => 'Memo'], ['key' => 'acct', 'label' => 'Inventory account'],
+                ['key' => 'gl', 'label' => 'Per ledger', 'type' => 'money', 'sensitive' => 'cost'], ['key' => 'stock', 'label' => 'Stock value', 'type' => 'money', 'sensitive' => 'cost'],
+                ['key' => 'var', 'label' => 'Variance', 'type' => 'money', 'sensitive' => 'cost'], ['key' => 'why', 'label' => 'Likely cause'], ['key' => 'fix', 'label' => 'Fixed by']],
+            'rows' => $rows, 'totals' => $tot,
+            'notes' => $notes . ($causes ? '<div class="gv-todo"><strong>What to do</strong><ul>' . implode('', array_map(fn($c) => '<li><strong>' . h(InvRecon::CAUSES[$c][0]) . ':</strong> ' . h(InvRecon::TODO[$c]) . '</li>', array_keys(array_intersect_key(InvRecon::CAUSES, $causes)))) . '</ul></div>' : ''),
         ];
     },
 ]);
@@ -871,6 +963,171 @@ Report::define('inv_custom', [
             'notes' => 'Stock and value at the end of ' . h(fdate($to)) . ($siteId ? ' at ' . h(inv_sites($siteId)[$siteId]) : ', all sites')
                 . '; sales and purchases from ' . h(fdate($from)) . ' to ' . h(fdate($to)) . '. Gross profit = sales amount less the cost of sales; per unit, the sales price less the average cost.'
                 . ' Pick the columns to print in the <strong>Columns</strong> box above.',
+        ];
+    },
+]);
+
+// ---------------------------------------------------------------------- v43: production and expiry dates
+
+/**
+ * The stock by production / expiry date group as of a date: rows of item, site, dates and quantity (only groups with
+ * stock), for the items and sites of the report's filters, valued at the item's average cost of all sites.
+ */
+function inv_lot_rows(array $f, bool $withShort = false): array
+{
+    if (!Lots::ready()) {
+        return [];
+    }
+    $sites = inv_sites($f['site_id'] ? (int)$f['site_id'] : null);
+    if (!$sites) {
+        return [];
+    }
+    $items = [];
+    foreach (inv_items($f['item_id'] ?? null, $f) as $i) {
+        $items[(int)$i['id']] = $i;
+    }
+    if (!$items) {
+        return [];
+    }
+    [$sin, $sp] = DB::in('lrs', array_keys($sites));
+    $p = $sp + ['d' => $f['asof']];
+    $rows = DB::all("SELECT item_id, site_id, production_date, expiry_date, SUM(qty) AS q FROM inventory_movements
+                      WHERE txn_date <= :d AND site_id IN $sin
+                      GROUP BY item_id, site_id, production_date, expiry_date HAVING " . ($withShort ? 'ABS(SUM(qty))' : 'SUM(qty)') . " >= 0.00005", $p);
+    $pos = inv_position($f['asof']);
+    $out = [];
+    foreach ($rows as $r) {
+        $i = $items[(int)$r['item_id']] ?? null;
+        if (!$i) {
+            continue;
+        }
+        $tq = $pos[(int)$i['id']] ?? ['qty' => 0.0, 'value' => 0.0];
+        $unit = abs($tq['qty']) > 0.00001 ? $tq['value'] / $tq['qty'] : (float)$i['avg_cost'];
+        $out[] = ['item' => $i, 'site_id' => (int)$r['site_id'], 'site' => $sites[(int)$r['site_id']] ?? '', 'prod' => $r['production_date'] ?: null,
+            'exp' => $r['expiry_date'] ?: null, 'qty' => round((float)$r['q'], 4), 'unit' => $unit];
+    }
+    return $out;
+}
+
+Report::define('expiring_items', [
+    'filters' => array_merge(['asof', 'site', 'item'], INV_ITEM_FILTERS),
+    'filter_labels' => ['site' => 'Inventory site'],
+    'extra_filters' => [
+        'within' => ['Expiring within', fn() => ['0' => 'Expired only', '7' => '7 days', '15' => '15 days', '30' => '30 days', '60' => '60 days', '90' => '90 days', '180' => '180 days'], 'The warning period'],
+    ],
+    'checks' => ['hide_expired' => 'Leave out the stock already expired'],
+    'run' => function (array $f): array {
+        $asof = $f['asof'];
+        $within = ($f['within'] ?? '') !== '' ? max(0, (int)$f['within']) : Lots::warnDays();
+        $limit = date('Y-m-d', strtotime($asof . ' +' . $within . ' days'));
+        $cats = Lookup::categories();
+        $rows = [];
+        $tot = ['item' => 'TOTAL', 'qty' => 0.0, 'value' => 0.0];
+        $counts = ['Expired' => 0.0, 'Expiring' => 0.0];
+        foreach (inv_lot_rows($f) as $g) {
+            if (!$g['exp'] || $g['exp'] > $limit) {
+                continue;
+            }
+            $expired = $g['exp'] < $asof;
+            if ($expired && !empty($f['hide_expired'])) {
+                continue;
+            }
+            $days = Lots::daysLeft($g['exp'], $asof);
+            $value = r2($g['qty'] * $g['unit']);
+            $i = $g['item'];
+            $rows[] = [
+                'item' => $i['code'], 'desc' => $i['name'], 'category' => $cats[$i['category_id']] ?? '', 'site' => $g['site'],
+                'prod' => $g['prod'], 'exp' => $g['exp'], 'days' => $days,
+                'status' => $expired ? 'Expired ' . abs($days) . ' day' . (abs($days) === 1 ? '' : 's') . ' ago' : ($days === 0 ? 'Expires today' : 'Expires in ' . $days . ' day' . ($days === 1 ? '' : 's')),
+                'qty' => $g['qty'], 'unit' => $i['unit'] ?? '', 'value' => $value,
+                '_links' => ['item' => Report::link('inv.center', ['id' => $i['id'], 'site_id' => $g['site_id']])],
+                '_ref' => ['item' => (int)$i['id']],
+                '_class' => $expired ? 'lot-expired-row' : 'lot-expiring-row',
+            ];
+            $tot['qty'] += $g['qty'];
+            $tot['value'] += $value;
+            $counts[$expired ? 'Expired' : 'Expiring'] += $value;
+        }
+        // soonest first: the expired ones (longest ago first), then the ones about to expire
+        usort($rows, fn($a, $b) => [$a['exp'], $a['item'], $a['site']] <=> [$b['exp'], $b['item'], $b['site']]);
+        $tot['value'] = r2($tot['value']);
+        $chart = array_filter($counts, fn($v) => $v > 0.004);
+        return [
+            'columns' => [['key' => 'item', 'label' => 'Item'], ['key' => 'desc', 'label' => 'Description'], ['key' => 'category', 'label' => 'Category', 'optional' => true],
+                ['key' => 'site', 'label' => 'Site'], ['key' => 'prod', 'label' => 'Production date', 'type' => 'date'], ['key' => 'exp', 'label' => 'Expiry date', 'type' => 'date'],
+                ['key' => 'days', 'label' => 'Days left', 'type' => 'int'], ['key' => 'status', 'label' => 'Status'],
+                ['key' => 'qty', 'label' => 'On hand', 'type' => 'qty'], ['key' => 'unit', 'label' => 'U/M', 'optional' => true],
+                ['key' => 'value', 'label' => 'Value', 'type' => 'money', 'sensitive' => 'cost']],
+            'rows' => $rows, 'totals' => $tot,
+            'chart' => $chart && Access::viewCosts() ? ['pie' => array_map('r2', $chart), 'pie_title' => 'Value expired and expiring', 'pie_colors' => ['Expired' => '#d9534f', 'Expiring' => '#e0a030']] : null,
+            'notes' => 'Stock on hand on ' . fdate($asof) . ' whose expiry date is ' . ($within ? 'within ' . $within . ' days (up to ' . fdate($limit) . ')' : 'already past')
+                . (!empty($f['hide_expired']) ? ', not counting what has already expired' : ', including what has already expired') . '. '
+                . 'Each line is one date group of an item at a site; the value is the quantity at the item\'s average cost. '
+                . 'Stock received without dates is not listed (see Stock by Production and Expiry Date).',
+        ];
+    },
+]);
+
+Report::define('stock_by_lot', [
+    'filters' => array_merge(['asof', 'site', 'item'], INV_ITEM_FILTERS),
+    'filter_labels' => ['site' => 'Inventory site'],
+    'extra_filters' => [
+        'state' => ['Show', fn() => ['dated' => 'Stock with dates only', 'expired' => 'Expired only', 'expiring' => 'Expiring soon only', 'ok' => 'Not expiring soon only', 'nodates' => 'Stock with no dates only', 'short' => 'Below zero only'], 'All date groups'],
+    ],
+    'sortable' => false,
+    'run' => function (array $f): array {
+        $asof = $f['asof'];
+        $want = (string)($f['state'] ?? '');
+        // v44: a group below zero is listed too, so each item adds up to its quantity on hand (Quantity on Hand by Site)
+        $groups = inv_lot_rows($f, true);
+        usort($groups, fn($a, $b) => [$a['item']['code'], $a['site'], $a['exp'] === null ? 0 : 1, $a['exp'] ?? '', $a['prod'] ?? '']
+            <=> [$b['item']['code'], $b['site'], $b['exp'] === null ? 0 : 1, $b['exp'] ?? '', $b['prod'] ?? '']);
+        $rows = [];
+        $tot = ['item' => 'TOTAL', 'qty' => 0.0, 'value' => 0.0];
+        $cur = null;
+        $sub = null;
+        $flush = function () use (&$rows, &$sub) {
+            if ($sub && $sub['n'] > 1) {
+                $rows[] = ['item' => '', 'desc' => 'Total ' . $sub['code'], 'qty' => $sub['qty'], 'value' => r2($sub['value']), '_class' => 'subtotal-row'];
+            }
+        };
+        foreach ($groups as $g) {
+            $state = !$g['prod'] && !$g['exp'] ? 'nodates' : Lots::status($g['exp'], $asof);
+            $short = $g['qty'] < 0;
+            if ($want === 'short' ? !$short : ($want !== '' && $want !== $state && !($want === 'dated' && $state !== 'nodates'))) {
+                continue;
+            }
+            $i = $g['item'];
+            if ($cur !== (int)$i['id']) {
+                $flush();
+                $cur = (int)$i['id'];
+                $sub = ['code' => $i['code'], 'qty' => 0.0, 'value' => 0.0, 'n' => 0];
+                $rows[] = ['item' => $i['code'] . ' - ' . $i['name'], '_class' => 'group-row', '_links' => ['item' => Report::link('inv.center', ['id' => $i['id']])]];
+            }
+            $value = r2($g['qty'] * $g['unit']);
+            $days = Lots::daysLeft($g['exp'], $asof);
+            $rows[] = [
+                'item' => '', 'desc' => $g['site'], 'prod' => $g['prod'], 'exp' => $g['exp'], 'days' => $days,
+                'status' => $short ? 'Below zero' . ($state === 'nodates' ? ' (no dates)' : '') : ['nodates' => 'No dates', 'expired' => 'Expired', 'expiring' => 'Expiring soon', 'ok' => 'Good'][$state],
+                'qty' => $g['qty'], 'value' => $value, '_class' => 'indent-1' . ($short ? ' lot-short-row' : ($state === 'expired' ? ' lot-expired-row' : ($state === 'expiring' ? ' lot-expiring-row' : ''))),
+            ];
+            $sub['qty'] += $g['qty'];
+            $sub['value'] += $value;
+            $sub['n']++;
+            $tot['qty'] += $g['qty'];
+            $tot['value'] += $value;
+        }
+        $flush();
+        $tot['value'] = r2($tot['value']);
+        return [
+            'columns' => [['key' => 'item', 'label' => 'Item'], ['key' => 'desc', 'label' => 'Site'], ['key' => 'prod', 'label' => 'Production date', 'type' => 'date'],
+                ['key' => 'exp', 'label' => 'Expiry date', 'type' => 'date'], ['key' => 'days', 'label' => 'Days left', 'type' => 'int'], ['key' => 'status', 'label' => 'Status'],
+                ['key' => 'qty', 'label' => 'On hand', 'type' => 'qty'], ['key' => 'value', 'label' => 'Value', 'type' => 'money', 'sensitive' => 'cost']],
+            'rows' => $rows, 'totals' => $tot,
+            'notes' => 'The quantity on hand on ' . fdate($asof) . ' of every production / expiry date group, by item and site. "No dates" is stock received before the dates were tracked, '
+                . 'or of items that do not expire. Expiring soon: within ' . Lots::warnDays() . ' days (System Administration > Company, Security & Closing Date > Inventory and POS). '
+                . 'The value is the quantity at the item\'s average cost. A group below zero is stock sold or moved past the balance of its dates before sales were held '
+                . 'to it; the groups of each item add up to its quantity on hand. Bring it back to zero with Adjust Quantity/Value on Hand (Per Item: choose the group).',
         ];
     },
 ]);

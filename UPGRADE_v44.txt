@@ -1,0 +1,99 @@
+G-SMaRT Accounting - version 44 (2027-02-25)
+=============================================
+
+This package holds only the files that were added or changed since version 43.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+No migration: version 44 does not change the database. (Version 43's
+2027_02_18_production_expiry_dates.sql must already have been run.)
+Press Ctrl+F5 once in the browser: the style sheet and the scripts app.js and
+lots.js changed.
+
+1. Sales held to the balance of each production / expiry date
+--------------------------------------------------------------
+With "Track inventory production date and expiry date" switched on, a sale may
+not take more of a date group than the site holds of it. This holds whatever
+"Allow selling or moving stock below zero (with warning)" says, so Stock by
+Production and Expiry Date and Quantity on Hand by Site always agree.
+ - Create Invoices, Enter Sales Receipts, Create Batch Invoices, the POS
+   Register and the FB POS.
+ - A line with a date group takes at most the balance of that group; the rest
+   goes on another line with another expiry date. Two lines of the same group
+   are added together. The message: "YOG-150: only 31 left with Prod.
+   11/01/2026, Exp. 12/01/2026 at Main Warehouse, and this sale takes 40. Sell
+   up to 31 from this date group and put the rest on another line with another
+   expiry date."
+ - Lines left to "First in, first out" take together at most what all the
+   groups have left after the lines that name a group (expired groups not
+   counted when expired stock may not be sold). When the document is posted,
+   such a line passes over what the other lines name, so no group goes below
+   zero.
+ - While typing, a quantity past what is left of its group is outlined in red
+   (invoices, sales receipts, batch invoices).
+ - POS Register: the cart takes from a group at most what the counter has; a
+   larger quantity is brought down to the balance with a message ("only 24 left
+   with Prod. ..., Exp. .... Add the rest from another date group."). FB POS:
+   at most what the counter has, oldest dates first, also for item groups.
+ - Stock by Production and Expiry Date now also lists groups below zero
+   ("Below zero", and the filter "Below zero only"), so the groups of an item
+   add up to its quantity on hand. Such a group comes from sales made before
+   this version; bring it to zero with Adjust Quantity/Value on Hand, Per Item,
+   choosing that group.
+
+2. Transfer Inventory: date groups in a sub-form
+-------------------------------------------------
+For an item that keeps production and expiry dates, choosing it lists under
+its line every date group the From site holds (expiry date, production date,
+status, on hand) with a "Qty to move" box for each. The total goes to the
+line's Qty to move. A group can give at most what it has (outlined in red,
+and refused on saving). The saved transfer has one line per group, and the
+stock arrives with the same dates. Edit puts the lines of an item back under
+one line with its groups. On a phone each group is a small card. Items that do
+not keep dates are moved as before.
+
+3. Item form: Add new unit of measure, Add new category
+-------------------------------------------------------
+The Unit of measure (U/M set) and Category boxes of the item form end their
+list with "Add new unit of measure" / "Add new category" (or Add "..." as a
+new ... when the typed name is not on the list). A window opens over the item:
+ - unit of measure: name, base unit code and name, kind, and any other units
+   with how many base units each holds;
+ - category: its name.
+The new one is chosen on the item at once (with its units in Sales unit and
+Purchase unit); nothing typed on the item is lost. Offered to users with the
+Create permission on the U/M Set List / Category List; recorded in the audit
+trail; duplicates are refused.
+
+4. Save as PDF on the vouchers
+------------------------------
+The Check Voucher (Write Checks), the Cash Voucher and the Journal Entry have
+"Save as PDF" on their page and on their printout, beside Print. It downloads
+the voucher as a PDF named after it (Check_Voucher_1001.pdf), with any digital
+signatures on their lines. It needs the Print permission and is recorded in the
+audit trail as a print.
+
+Files
+-----
+Changed:
+  app/Lots.php             the check of a sale by date group, first in first
+                           out leaving the groups other lines name
+  app/Stock.php            first in, first out passes over the groups the other
+                           lines of the document take
+  app/QuickAdd.php         the unit of measure and the category
+  app/VoucherPdf.php       the PDF of Save as PDF
+  app/reports/inventory.php  groups below zero on Stock by Production and Expiry
+                           Date
+  modules/txn/_common.php  Save as PDF, the sale check
+  modules/inventory/transfers.php, items.php, categories.php
+  modules/pos/register.php, modules/pos/_fb_screen.php
+  assets/css/app.css, assets/js/app.js, assets/js/lots.js
+  views/manual/chapters/01-getting-started.html, 03-chart-of-accounts.html,
+  05-customers.html, 07-inventory.html, 08-point-of-sale.html,
+  09-banking.html, views/manual/search.json
+  README.md
+New:
+  assets/manual/img/ (10 pictures of the User's Manual)
+  UPGRADE_v44.txt

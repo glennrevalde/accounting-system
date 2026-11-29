@@ -450,7 +450,10 @@ $outRow = function ($i, array $r) use ($outOpts, $showCosts, $alloc): string {
         . '<input type="hidden" name="' . $n . '[planned_qty]" value="' . h(($r['planned_qty'] ?? null) !== null ? (string)$r['planned_qty'] : '') . '"></td>'
         . '<td class="col-sm"><input class="form-control form-control-sm text-end" data-f="qty" name="' . $n . '[qty]" value="' . h(proc_num_value($r['qty'] ?? '')) . '"></td>'
         . '<td class="col-sm"><input class="form-control form-control-sm text-end" name="' . $n . '[alloc_basis]" value="' . h(is_numeric($basis) ? ((float)$basis != 0.0 ? qty($basis) : '') : (string)$basis) . '" placeholder="auto"></td>'
-        . '<td class="num small" data-f="share">' . ($res ? number_format($res['pct'], 2) . '%' : '') . '</td>';
+        . '<td class="num small" data-f="share">' . ($res ? number_format($res['pct'], 2) . '%' : '') . '</td>'
+        // v43: the production and expiry dates of the output (items that keep dates)
+        . (Lots::on() ? '<td class="col-lot"><input type="date" class="form-control form-control-sm" name="' . $n . '[production_date]" value="' . h($r['production_date'] ?? '') . '" aria-label="Production date" title="Production date (blank: the order date)"></td>'
+            . '<td class="col-lot"><input type="date" class="form-control form-control-sm" name="' . $n . '[expiry_date]" value="' . h($r['expiry_date'] ?? '') . '" aria-label="Expiry date"></td>' : '');
     if ($showCosts) {
         $html .= '<td class="col-num"><input class="form-control form-control-sm text-end" data-f="alloc_cost" name="' . $n . '[alloc_cost]"'
             . ' value="' . h($allocVal !== null ? number_format((float)$allocVal, 2, '.', '') : '') . '" placeholder="auto"></td>'
@@ -538,7 +541,7 @@ $methodHelp = array_map(fn($x) => $x[1], Processing::METHODS);
 <div class="card mb-3">
   <div class="card-header d-flex justify-content-between"><span class="fw-semibold"><i class="bi bi-box-arrow-right"></i> Outputs (produced)</span><span class="small text-muted">Outputs must be inventory or assembly items.</span></div>
   <div class="table-responsive"><table class="table table-sm line-grid mb-1" id="outGrid" data-template="tpl-outGrid" data-total-group="proc-out" data-min-rows="2">
-    <thead><tr><th>Item</th><th>Description</th><th>Role</th><th class="num">Planned</th><th class="num">Qty</th><th class="num">Basis</th><th class="num">Share of cost</th><?php if ($showCosts): ?><th class="num">Allocated cost</th><th class="num">Unit cost</th><?php endif; ?><th></th></tr></thead>
+    <thead><tr><th>Item</th><th>Description</th><th>Role</th><th class="num">Planned</th><th class="num">Qty</th><th class="num">Basis</th><th class="num">Share of cost</th><?php if (Lots::on()): ?><th class="col-lot">Production date</th><th class="col-lot">Expiry date</th><?php endif; ?><?php if ($showCosts): ?><th class="num">Allocated cost</th><th class="num">Unit cost</th><?php endif; ?><th></th></tr></thead>
     <tbody><?php foreach (array_values($st['outputs']) as $i => $r) { echo $outRow($i, $r); } ?></tbody>
     <tfoot>
       <tr class="fw-semibold grid-totals">
@@ -546,20 +549,21 @@ $methodHelp = array_map(fn($x) => $x[1], Processing::METHODS);
         <td class="num" id="outQtyTotal">0</td>
         <td></td>
         <td class="num" id="outShareTotal"></td>
+        <?php if (Lots::on()): ?><td></td><td></td><?php endif; ?>
         <?php if ($showCosts): ?><td class="num" id="outAllocTotal">0.00</td><td></td><?php endif; ?>
         <td></td>
       </tr>
       <tr class="fw-semibold proc-qty-var">
         <td colspan="4" class="text-end">Variance qty (inputs less outputs)</td>
         <td class="num" id="qtyVariance">0</td>
-        <td colspan="<?= $showCosts ? 5 : 3 ?>"></td>
+        <td colspan="<?= ($showCosts ? 5 : 3) + (Lots::on() ? 2 : 0) ?>"></td>
       </tr>
       <?php if ($showCosts): ?>
       <tr class="small text-muted" id="outAllocCompare" <?= $alloc ? '' : 'hidden' ?> data-pool="<?= h($alloc ? number_format((float)$alloc['pool'], 2, '.', '') : '') ?>" data-tol="<?= h((string)Processing::tolerance()) ?>">
-        <td colspan="7" class="text-end">Total cost to allocate <strong id="outPool"><?= $alloc ? money($alloc['pool']) : '' ?></strong>, difference from the allocated total</td>
+        <td colspan="<?= 7 + (Lots::on() ? 2 : 0) ?>" class="text-end">Total cost to allocate <strong id="outPool"><?= $alloc ? money($alloc['pool']) : '' ?></strong>, difference from the allocated total</td>
         <td class="num fw-semibold" id="outAllocDiff"></td><td colspan="2" class="small" id="outAllocPct"></td>
       </tr>
-      <tr id="outAllocWarn" hidden><td colspan="10" class="proc-recon-warn"><div class="proc-recon-msg">The outputs differ from the cost of the inputs and labor by more than <?= h(rtrim(rtrim(number_format(Processing::tolerance(), 2), '0'), '.')) ?>%: the order cannot be saved. Revise the Allocated cost or Unit cost of the outputs so they add up to the input cost.</div></td></tr>
+      <tr id="outAllocWarn" hidden><td colspan="<?= 10 + (Lots::on() ? 2 : 0) ?>" class="proc-recon-warn"><div class="proc-recon-msg">The outputs differ from the cost of the inputs and labor by more than <?= h(rtrim(rtrim(number_format(Processing::tolerance(), 2), '0'), '.')) ?>%: the order cannot be saved. Revise the Allocated cost or Unit cost of the outputs so they add up to the input cost.</div></td></tr>
       <?php endif; ?>
     </tfoot>
   </table></div>

@@ -29,6 +29,10 @@ final class Settings
         'pos_posting_mode'        => 'per_sale',
         'costing_method'          => 'weighted_average',
         'allow_negative_stock'    => '1',
+        // v43: production and expiry dates of inventory (app/Lots.php)
+        'track_expiry'            => '0',
+        'expiry_warn_days'        => '30',
+        'block_expired_sales'     => '0',
         // item groups: their sales kept apart (item_group_sales, Sales by Item Group) and the group price followed on sales
         'track_group_sales'       => '1',
         'adopt_group_price'       => '1',

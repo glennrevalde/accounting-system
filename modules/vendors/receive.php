@@ -96,7 +96,8 @@ handle_post(function () use ($mode, $docType, $vendorId, $po, $pageKey, $edit) {
     if (!$vendorId) {
         fail('Choose a vendor.');
     }
-    $lines = parse_item_lines(grid_rows('lines'), 'purchase');
+    // v43: the production and expiry dates of what is received (required when tracking is on)
+    $lines = parse_item_lines(grid_rows('lines'), 'purchase', ['lots' => 'in', 'lots_required' => true, 'txn_date' => pdate('txn_date')]);
     $lines = array_values(array_filter($lines, fn($l) => abs((float)$l['qty']) > 0 || abs((float)$l['amount']) > 0));
     if (!$lines) {
         fail('Enter the quantities received.');
@@ -214,7 +215,7 @@ echo memorized_loaded_note($mem);
   <?php if ($edit): ?><?= input_field('reason', 'Reason for the change', fv('reason'), ['class' => 'col-md-6', 'extra' => 'maxlength="255" placeholder="Recorded in the audit trail"']) ?><?php endif; ?>
 </div></div>
 <div class="card card-body mb-3">
-  <?= item_grid($lines, ['mode' => 'purchase', 'show_site' => true, 'show_job' => true, 'min_rows' => ($po || $edit) ? 0 : 3]) ?>
+  <?= item_grid($lines, ['mode' => 'purchase', 'show_site' => true, 'show_job' => true, 'min_rows' => ($po || $edit) ? 0 : 3, 'lots' => 'in']) ?>
   <div class="mt-2"><?= totals_box() ?></div>
   <p class="small text-muted mb-0 mt-2"><?= $mode === 'bill'
       ? 'Posting debits Inventory and Input Tax and credits Accounts Payable, and updates the purchase order.'

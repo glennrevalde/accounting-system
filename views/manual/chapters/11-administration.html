@@ -768,6 +768,18 @@
 <td>Ticked (the standard): the <strong>Group price</strong> of an item group is its price on estimates, sales orders, sales receipts, invoices and POS sales; the difference from the prices of its items goes to its price variance account. Cleared (or a group without a group price): a group is sold at its consolidated price, the sum of the prices of its items. See <a href="manual.php?c=inventory#sec-item-groups">Item groups: group price and price variance</a>.</td>
 </tr>
 <tr>
+<td><strong>Track inventory production date and expiry date</strong></td>
+<td>Cleared (the standard): no dates are kept. Ticked: Receive Items, Receive Items and Enter Bills, Enter Bills and Write Checks require a production date and an expiry date on every line of an item that keeps them (each new line takes the dates of the line above), and sales, the POS, transfers and adjustments take the stock by date group. See <a href="manual.php?c=inventory#sec-expiry">Production and expiry dates</a>.</td>
+</tr>
+<tr>
+<td><strong>Warn about stock expiring within (days)</strong></td>
+<td>Stock that expires within this many days (30 as standard) is shown as expiring soon, on the Home dashboard and the expiry reports.</td>
+</tr>
+<tr>
+<td><strong>Do not allow selling stock that has expired</strong></td>
+<td>Ticked: a sale of an expired date group is refused, sales left to first in, first out pass over expired stock, and the POS does not offer it. Cleared (the standard): expired stock can be sold.</td>
+</tr>
+<tr>
 <td><strong>Allow selling or moving stock below zero (with warning)</strong></td>
 <td>Ticked (the standard): a document that takes an item below zero at a site is saved, with a yellow message naming the items now below zero. Cleared: such a document is refused with "Not enough stock: …", whether it is an invoice, a sales receipt, a POS sale, a transfer, an adjustment or any other document that takes stock out; and a processing order on <a href="manual.php?c=inventory#pg-inv-process">Disassemble / Process Items</a> whose outputs were already used cannot be voided or deleted.</td>
 </tr>
@@ -969,8 +981,8 @@
 </tr>
 <tr>
 <td><strong>Inventory ledger matches the inventory movements</strong></td>
-<td>The inventory asset accounts (1200 Inventory) against the value of all stock movements.</td>
-<td>Rebuild data recalculates inventory costs.</td>
+<td>The inventory asset accounts (1200 Inventory) against the value of all stock movements. When they differ, the result gives the variance and what it is made of, for example "Journal entry to the inventory account: 2 (500.00)".</td>
+<td>Rebuild data posts again only the transactions that move stock. What it cannot change (journal entries, opening balances and account lines posted to the inventory account, items that are not stocked but use the inventory account) is listed on <a href="manual.php?c=inventory#pg-rpt-inv_gl_variance">Inventory GL Variance</a> as <strong>By hand</strong>, with what to do.</td>
 </tr>
 <tr>
 <td><strong>Quantities on hand match the movements</strong></td>

@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 final class Schema
 {
-    private const FLAG = 'schema_ok_2027_02_11';
+    private const FLAG = 'schema_ok_2027_03_04';
 
     /**
      * file => one cheap probe.
@@ -128,6 +128,15 @@ final class Schema
         'database/migrations/2027_02_11_voucher_signatures.sql' =>
             'SELECT (SELECT COUNT(token_hash) FROM voucher_sign_requests WHERE 1 = 0) + (SELECT COUNT(strokes) FROM voucher_signatures WHERE 1 = 0)
                   + (SELECT COUNT(*) FROM voucher_documents WHERE 1 = 0) + (SELECT COUNT(*) FROM voucher_document_chunks WHERE 1 = 0)',
+        // v43: production and expiry dates: the columns (the query fails without them) and the two reports
+        'database/migrations/2027_02_18_production_expiry_dates.sql' =>
+            ['SELECT (SELECT COUNT(*) FROM pages WHERE page_key IN (\'rpt.expiring_items\', \'rpt.stock_by_lot\'))
+                   + (SELECT COUNT(production_date) + COUNT(expiry_date) FROM transaction_lines WHERE 1 = 0)
+                   + (SELECT COUNT(production_date) + COUNT(expiry_date) FROM inventory_movements WHERE 1 = 0)
+                   + (SELECT COUNT(track_expiry) FROM items WHERE 1 = 0)', 2],
+        // v45: the report Inventory GL Variance
+        'database/migrations/2027_03_04_inventory_gl_variance.sql' =>
+            ['SELECT COUNT(*) FROM pages WHERE page_key = \'rpt.inv_gl_variance\'', 1],
     ];
 
     private static ?array $pending = null;

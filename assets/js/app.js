@@ -309,8 +309,9 @@
   window.AppQuickAdd = (function () {
     let cfg = null;
     try { cfg = JSON.parse(document.body.dataset.quickAdd || 'null'); } catch (e) { cfg = null; }
-    const NOUN = { customer: 'customer', vendor: 'supplier', account: 'account', item: 'item' };
-    const TITLE = { customer: 'New customer or job', vendor: 'New supplier', account: 'New account', item: 'New item' };
+    const NOUN = { customer: 'customer', vendor: 'supplier', account: 'account', item: 'item', category: 'category', uom: 'unit of measure' };
+    const TITLE = { customer: 'New customer or job', vendor: 'New supplier', account: 'New account', item: 'New item', category: 'New category', uom: 'New unit of measure' };
+    const ADDED = { customer: 'Customer', vendor: 'Supplier', account: 'Account', item: 'Item', category: 'Category', uom: 'Unit of measure' };
     let modalEl = null, modal = null, frame = null, origin = null, originKind = null, added = false, ready = false;
 
     function entries(sel) {
@@ -423,8 +424,12 @@
         } else if (r.kind === 'item' && k === 'item') {
           const ts = typesOf(s);
           if (!ts.length || ts.indexOf(r.type) >= 0 || s === origin) addOption(s, r.id, r.label);
+        } else if ((r.kind === 'category' || r.kind === 'uom') && k === r.kind) {
+          addOption(s, r.id, r.label);
         }
       });
+      // v44: the page may need more than the new choice (the units of a new U/M set on the item form)
+      document.dispatchEvent(new CustomEvent('gs:quickadd', { detail: r }));
       if (r.kind === 'item' && r.grid) {
         document.querySelectorAll('table.line-grid').forEach((t) => { if (t._gridItems) t._gridItems[r.id] = r.grid[t.dataset.mode === 'purchase' ? 'purchase' : 'sales']; });
       }
@@ -436,19 +441,23 @@
           origin.dispatchEvent(new Event('change', { bubbles: true }));
         }
       }
-      toast((r.kind === 'vendor' ? 'Supplier' : r.kind.charAt(0).toUpperCase() + r.kind.slice(1)) + ' added: ' + r.label);
+      toast((ADDED[r.kind] || 'Record') + ' added: ' + r.label);
     }
 
-    function toast(text) {
+    // v44: also a warning (window.AppToast(text, 'warn')), shown a little longer
+    function toast(text, kind) {
+      const warn = kind === 'warn';
+      document.querySelectorAll('.qa-toast.is-warn').forEach((x) => x.remove());
       const t = document.createElement('div');
-      t.className = 'qa-toast';
-      t.setAttribute('role', 'status');
-      t.innerHTML = '<i class="bi bi-check-circle-fill"></i><span></span>';
+      t.className = 'qa-toast' + (warn ? ' is-warn' : '');
+      t.setAttribute('role', warn ? 'alert' : 'status');
+      t.innerHTML = '<i class="bi bi-' + (warn ? 'exclamation-triangle-fill' : 'check-circle-fill') + '"></i><span></span>';
       t.querySelector('span').textContent = text;
       document.body.appendChild(t);
       requestAnimationFrame(() => t.classList.add('is-on'));
-      setTimeout(() => { t.classList.remove('is-on'); setTimeout(() => t.remove(), 400); }, 3200);
+      setTimeout(() => { t.classList.remove('is-on'); setTimeout(() => t.remove(), 400); }, warn ? 6000 : 3200);
     }
+    window.AppToast = toast;
 
     window.addEventListener('message', (e) => {
       if (e.origin !== window.location.origin || !frame || e.source !== frame.contentWindow) return;

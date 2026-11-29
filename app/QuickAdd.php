@@ -60,6 +60,13 @@ final class QuickAdd
         if (Access::can('inv.items', 'create')) {
             $out['item'] = url('inv.items', ['a' => 'new', 'popup' => 1]);
         }
+        // v44: the category and the unit of measure of the item form, added without leaving it
+        if (Access::page('inv.categories') && Access::can('inv.categories', 'create')) {
+            $out['category'] = url('inv.categories', ['a' => 'new', 'popup' => 1]);
+        }
+        if (Access::page('inv.uom') && Access::can('inv.uom', 'create')) {
+            $out['uom'] = url('inv.items', ['a' => 'uom_new', 'popup' => 1]);
+        }
         return $out;
     }
 
@@ -116,6 +123,12 @@ final class QuickAdd
                 }
             }
             return self::attr('name');
+        }
+        if ($base === 'category_id' && $opts === Lookup::categories()) {
+            return self::attr('category');
+        }
+        if ($base === 'uom_set_id') {
+            return self::attr('uom');
         }
         if (preg_match('/account\d?_id$/', $base)) {
             $types = self::accountTypes($keys);
@@ -177,6 +190,14 @@ final class QuickAdd
             case 'account':
                 $r = DB::row('SELECT code, name, account_type FROM accounts WHERE id = :id', ['id' => $id]) ?: ['code' => '', 'name' => '', 'account_type' => ''];
                 return ['kind' => 'account', 'id' => $id, 'label' => $r['code'] . ' - ' . $r['name'], 'code' => $r['code'], 'name' => $r['name'], 'type' => $r['account_type']];
+            case 'category':
+                $name = (string)DB::value('SELECT name FROM item_categories WHERE id = :id', ['id' => $id]);
+                return ['kind' => 'category', 'id' => $id, 'label' => $name, 'name' => $name];
+            case 'uom':
+                $set = DB::row('SELECT id, name, base_unit FROM uom_sets WHERE id = :id', ['id' => $id]) ?: ['name' => '', 'base_unit' => ''];
+                $units = array_map(fn($u) => ['id' => (int)$u['id'], 'code' => $u['code'], 'name' => $u['name'], 'factor' => (float)$u['factor'], 'base' => (int)$u['is_base']],
+                    DB::all('SELECT id, code, name, factor, is_base FROM uom_units WHERE set_id = :s ORDER BY sort_order, factor', ['s' => $id]));
+                return ['kind' => 'uom', 'id' => $id, 'label' => $set['name'] . ' (' . $set['base_unit'] . ')', 'name' => $set['name'], 'units' => $units];
             case 'item':
                 $r = DB::row('SELECT * FROM items WHERE id = :id', ['id' => $id]);
                 if (!$r) {

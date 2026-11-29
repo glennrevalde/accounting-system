@@ -24,6 +24,10 @@ $groups = [
         'finance_charge_grace_days' => ['Grace period (days)', 'int'], 'finance_charge_on_charges' => ['Charge interest on earlier finance charges', 'bool'],
     ],
     'Inventory and POS' => [
+        // v43: production and expiry dates (app/Lots.php)
+        'track_expiry' => ['Track inventory production date and expiry date', 'bool'],
+        'expiry_warn_days' => ['Warn about stock expiring within (days)', 'int'],
+        'block_expired_sales' => ['Do not allow selling stock that has expired', 'bool'],
         'track_group_sales' => ['Track Item Group Sales transactions', 'bool'],
         'adopt_group_price' => ['Adopt the Group Price in the Item Group', 'bool'],
         'allow_negative_stock' => ['Allow selling or moving stock below zero (with warning)', 'bool'],
@@ -216,6 +220,8 @@ layout_start('Company, Security & Closing Date', ['js' => ['js/btprint.js']]);
         <script type="application/json" id="btPrinterOptions"><?= json_encode(Receipt::btOptions(), JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
         <script type="application/json" id="btTestReceipt"><?= json_encode(Receipt::testOps(), JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
       </div>
+    <?php elseif ($title === 'Inventory and POS'): ?>
+      <div class="col-12 small text-muted">With production and expiry dates tracked, Receive Items, Receive Items and Enter Bills, Enter Bills and Write Checks ask for both dates on every inventory item (each new line takes the dates of the line above, and they can be changed), and so do adjustments that add stock. Sales, the POS, supplier debit memos, transfers and adjustments down take the date group chosen on the line, or the oldest stock first (with expired stock barred from sale, a sale passes over it). An item that does not expire is marked so on the Item List. See Inventory Reports: Expiring and Expired Items, and Stock by Production and Expiry Date.</div>
     <?php elseif ($title === 'Audit trail'): ?>
       <div class="col-12 small text-muted">Audit trail entries are read-only and cannot be switched off, edited or deleted — database triggers block changes even outside the application. Keep them at least as long as tax and accounting regulations require.</div>
     <?php endif; ?>

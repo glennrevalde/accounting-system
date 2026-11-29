@@ -82,6 +82,7 @@ handle_post(function () use ($pageKey, $edit, $clean) {
     } else {
         $id = DB::insert('item_categories', ['name' => $name]);
         Audit::log('create', 'inv', 'item_category', $id, $name, ['page_key' => $pageKey, 'snapshot' => ['name' => $name]]);
+        QuickAdd::finish('category', $id);   // v44: added from the item form's "Add new category": back to the form
         flash('success', 'Category "' . $name . '" added.');
     }
     redirect_after_save(url($pageKey), url($pageKey));
@@ -101,6 +102,23 @@ $noCat = DB::row("SELECT COUNT(*) AS items, COALESCE(SUM(is_active = 1), 0) AS a
 $totalItems = (int)DB::value('SELECT COUNT(*) FROM items');
 $deletingUsed = $deleting ? (int)DB::value('SELECT COUNT(*) FROM items WHERE category_id = :c', ['c' => $deleting['id']]) : 0;
 $others = $deleting ? array_filter(Lookup::categories(), fn($k) => (int)$k !== (int)$deleting['id'], ARRAY_FILTER_USE_KEY) : [];
+
+// v44: opened from the item form's "Add new category": only the form, in the window over the item
+if (QuickAdd::popup()) {
+    Access::require($pageKey, 'create');
+    layout_start('New category');
+    ?>
+    <form method="post" class="card qa-form-card"><?= csrf_field() ?><input type="hidden" name="do" value="save">
+      <div class="card-body row g-2">
+        <?= input_field('name', 'Category name', fv('name', null, QuickAdd::prefill()), ['class' => 'col-12', 'required' => true, 'extra' => 'maxlength="60" autofocus placeholder="e.g. Frozen Products"']) ?>
+        <div class="col-12 small text-muted">Two categories cannot have the same name. The new category is chosen on the item at once.</div>
+        <div class="col-12"><?= save_buttons('Add category') ?></div>
+      </div>
+    </form>
+    <?php
+    layout_end();
+    return;
+}
 
 layout_start('Category List', ['actions' => page_link('inv.items', [], 'Item List', 'btn-outline-secondary', 'list-ul')
     . ' ' . page_link('rpt.item_price_list', [], 'Item Price List', 'btn-outline-secondary', 'tags')]);

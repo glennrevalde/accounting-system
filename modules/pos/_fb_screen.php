@@ -234,7 +234,26 @@ $canMenu = Access::page('pos.fb_menu');
     const gross = r2(num(c.qty) * num(c.price));
     return c.dk === 'amt' ? r2(gross - Math.min(Math.abs(num(c.disc)), gross)) : r2(gross * (1 - num(c.disc) / 100));
   }
+  // v44: an item that keeps production and expiry dates is sold up to what the site holds (oldest dates first)
+  function capCart() {
+    const used = {};
+    const notes = [];
+    cart.forEach((c) => {
+      const it = itemOf(c.item_id);
+      if (!it || !it.track || it.stock === null || it.stock === undefined) return;
+      const f = factorOf(it, c);
+      const max = Math.max(0, r4(num(it.stock) - (used[c.item_id] || 0)));
+      if (num(c.qty) * f > max + 0.00005) {
+        c.qty = r4(Math.floor(max / f * 10000) / 10000);
+        notes.push(it.name + ': only ' + max + ' left at this counter.');
+      }
+      used[c.item_id] = (used[c.item_id] || 0) + num(c.qty) * f;
+    });
+    for (let i = cart.length - 1; i >= 0; i--) if (num(cart[i].qty) <= 0) cart.splice(i, 1);
+    if (notes.length && window.AppToast) window.AppToast(notes.join(' '), 'warn');
+  }
   function render() {
+    capCart();
     let sub = 0, tax = 0, disc = 0, count = 0;
     lines.innerHTML = '';
     cart.forEach((c, idx) => {

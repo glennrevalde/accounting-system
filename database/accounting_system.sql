@@ -519,6 +519,7 @@ CREATE TABLE items (
   preferred_vendor_id  INT UNSIGNED NULL,
   reorder_point        DECIMAL(15,4) NOT NULL DEFAULT 0,
   max_stock            DECIMAL(15,4) NOT NULL DEFAULT 0,
+  track_expiry TINYINT(1) NOT NULL DEFAULT 1,     -- v43: 0 = does not expire (no production / expiry dates)
   build_point          DECIMAL(15,4) NOT NULL DEFAULT 0,
   is_active            TINYINT(1)   NOT NULL DEFAULT 1,
   fb_pos               TINYINT(1)   NOT NULL DEFAULT 0,    -- v35: shown on the FB POS
@@ -729,6 +730,8 @@ CREATE TABLE transaction_lines (
   tax_code_id     INT UNSIGNED NULL,
   tax_amount      DECIMAL(15,2) NOT NULL DEFAULT 0,
   site_id         INT UNSIGNED NULL,
+  production_date DATE NULL,                      -- v43: production / expiry date group of the line
+  expiry_date DATE NULL,
   customer_id     INT UNSIGNED NULL,                      -- customer:job for billable costs / journal
   vendor_id       INT UNSIGNED NULL,
   is_billable     TINYINT(1)   NOT NULL DEFAULT 0,
@@ -928,6 +931,8 @@ CREATE TABLE inventory_movements (
   txn_date    DATE         NOT NULL,
   item_id     INT UNSIGNED NOT NULL,
   site_id     INT UNSIGNED NOT NULL,
+  production_date DATE NULL,                  -- v43: production / expiry date group
+  expiry_date DATE NULL,
   qty         DECIMAL(15,4) NOT NULL DEFAULT 0,
   unit_cost   DECIMAL(15,4) NOT NULL DEFAULT 0,
   total_cost  DECIMAL(15,2) NOT NULL DEFAULT 0,
@@ -936,6 +941,8 @@ CREATE TABLE inventory_movements (
   created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY ix_im_item_date (item_id, txn_date),
   KEY ix_im_txn (txn_id),
+  KEY ix_im_lot (item_id, site_id, expiry_date, production_date),
+  KEY ix_im_expiry (expiry_date),
   CONSTRAINT fk_im_txn  FOREIGN KEY (txn_id) REFERENCES transactions(id) ON DELETE CASCADE,
   CONSTRAINT fk_im_item FOREIGN KEY (item_id) REFERENCES items(id),
   CONSTRAINT fk_im_site FOREIGN KEY (site_id) REFERENCES sites(id)
@@ -4294,6 +4301,47 @@ SELECT src.role_id, dst.id, 1, 1, 1, 1, 1, 0
   FROM role_page_access src
   JOIN pages sp  ON sp.id = src.page_id AND sp.page_key = 'admin.users'
   JOIN pages dst ON dst.page_key = 'comm.manage'
+ WHERE src.allowed = 1;
+
+
+
+-- v43: production and expiry dates: the settings and the two reports (migration 2027_02_18)
+INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
+  ('track_expiry', '0'),
+  ('expiry_warn_days', '30'),
+  ('block_expired_sales', '0');
+
+-- ---------------------------------------------------------------------
+--  5. The two reports
+-- ---------------------------------------------------------------------
+
+SET @ex_mod  = (SELECT module_id FROM pages WHERE page_key = 'rpt.inv_valuation_summary' LIMIT 1);
+SET @ex_sort = (SELECT COALESCE(MAX(sort_order), 3000) FROM pages WHERE page_key = 'rpt.inv_valuation_detail');
+
+INSERT IGNORE INTO pages (page_key, module_id, name, page_type, menu_group, sort_order, show_in_menu) VALUES
+  ('rpt.expiring_items', @ex_mod, 'Expiring and Expired Items',          'report', 'Inventory Reports', @ex_sort + 2, 1),
+  ('rpt.stock_by_lot',   @ex_mod, 'Stock by Production and Expiry Date', 'report', 'Inventory Reports', @ex_sort + 3, 1);
+
+INSERT IGNORE INTO role_page_access (role_id, page_id, allowed, can_create, can_edit, can_delete, can_print, can_approve)
+SELECT src.role_id, dst.id, 1, 0, 0, 0, src.can_print, 0
+  FROM role_page_access src
+  JOIN pages sp  ON sp.id = src.page_id AND sp.page_key = 'rpt.inv_valuation_summary'
+  JOIN pages dst ON dst.page_key IN ('rpt.expiring_items', 'rpt.stock_by_lot')
+ WHERE src.allowed = 1;
+
+
+-- v45: the report Inventory GL Variance (migration 2027_03_04)
+SET @gv_mod  = (SELECT module_id FROM pages WHERE page_key = 'rpt.inv_valuation_summary' LIMIT 1);
+SET @gv_sort = (SELECT COALESCE(MAX(sort_order), 3000) FROM pages WHERE page_key = 'rpt.inv_valuation_summary');
+
+INSERT IGNORE INTO pages (page_key, module_id, name, page_type, menu_group, sort_order, show_in_menu) VALUES
+  ('rpt.inv_gl_variance', @gv_mod, 'Inventory GL Variance', 'report', 'Inventory Reports', @gv_sort, 1);
+
+INSERT IGNORE INTO role_page_access (role_id, page_id, allowed, can_create, can_edit, can_delete, can_print, can_approve)
+SELECT src.role_id, dst.id, 1, 0, 0, 0, src.can_print, 0
+  FROM role_page_access src
+  JOIN pages sp  ON sp.id = src.page_id AND sp.page_key = 'rpt.inv_valuation_summary'
+  JOIN pages dst ON dst.page_key = 'rpt.inv_gl_variance'
  WHERE src.allowed = 1;
 
 

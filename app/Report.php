@@ -1143,7 +1143,7 @@ final class Report
                 $legend = '';
                 foreach ($vals as $k => $v) {
                     $pct = abs($v) / $sum * 100;
-                    $color = $palette[$i % count($palette)];
+                    $color = $chart['pie_colors'][$k] ?? $palette[$i % count($palette)];
                     $stops[] = "$color {$acc}% " . ($acc + $pct) . '%';
                     $acc += $pct;
                     $legend .= '<div class="small"><span style="display:inline-block;width:10px;height:10px;background:' . $color . '"></span> ' . h($k) . ' — ' . money($v) . ' (' . number_format($pct, 1) . '%)</div>';

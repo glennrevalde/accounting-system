@@ -320,12 +320,20 @@
 <td>Item (the Items tab of purchase orders, item receipts, bills and checks; the lines of invoices, estimates, sales orders, sales receipts and credit memos; the outputs of Disassemble / Process Items)</td>
 <td><strong>Add new item</strong>: first the kind of item (Service, Inventory part, Non-inventory part, Inventory assembly, Other charge, and on sales also Subtotal, Group, Discount and Payment), then the Item List form of that kind. A purchase line offers only what can be bought; a processing output only inventory parts and assemblies.</td>
 </tr>
+<tr>
+<td>Unit of measure (U/M set) (the item form)</td>
+<td><strong>Add new unit of measure</strong>: a U/M set with its base unit and, if wanted, more units (see <a href="manual.php?c=inventory#s-add-uom-category">Adding a unit of measure or a category from the item form</a>).</td>
+</tr>
+<tr>
+<td>Category (the item form)</td>
+<td><strong>Add new category</strong>: the name of the new category.</td>
+</tr>
 </tbody>
 </table></div>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/quick_add__types.jpg" title="Click to enlarge"><img src="assets/manual/img/quick_add__types.jpg" alt="Add new item on a bill: the kinds of item that can be bought" width="1094" height="244" loading="lazy" decoding="async"></a><figcaption>Add new item on a bill: the kinds of item that can be bought</figcaption></figure>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/quick_add__payee.jpg" title="Click to enlarge"><img src="assets/manual/img/quick_add__payee.jpg" alt="Pay to the order of on a check: the new name can be a customer or a supplier" width="1094" height="380" loading="lazy" decoding="async"></a><figcaption>Pay to the order of on a check: the new name can be a customer or a supplier</figcaption></figure>
 <p>The new item's description, price or cost and tax code fill in on the line as soon as it is chosen, as for any other item.</p>
-<div class="man-callout man-note"><div class="man-callout-t"><i class="bi bi-info-circle"></i>Note</div><p>Only users who may create that kind of record see its <strong>Add new</strong> line: the Create permission on the Customer Center for customers, on the Vendor Center for suppliers, on the Chart of Accounts (with the special permission to change the Chart of Accounts) for accounts, and on the Item List for items. The form in the window checks the same permission again when it is saved, and the new record is in the audit trail as if it had been made on its own page.</p></div>
+<div class="man-callout man-note"><div class="man-callout-t"><i class="bi bi-info-circle"></i>Note</div><p>Only users who may create that kind of record see its <strong>Add new</strong> line: the Create permission on the Customer Center for customers, on the Vendor Center for suppliers, on the Chart of Accounts (with the special permission to change the Chart of Accounts) for accounts, on the Item List for items, on the U/M Set List for units of measure and on the Category List for categories. The form in the window checks the same permission again when it is saved, and the new record is in the audit trail as if it had been made on its own page.</p></div>
 <h3 id="s-the-lines-of-a-transaction">The lines of a transaction<a class="man-hash" href="#s-the-lines-of-a-transaction" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>The middle of most forms is a grid of lines, one for each item, service or account.</p>
 <ul>

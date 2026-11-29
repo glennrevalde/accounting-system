@@ -594,7 +594,8 @@ final class Posting
                 }
                 $q = abs((float)$l['qty']);
                 $value = Stock::move((int)$this->t['id'], (int)$l['id'], $this->t['txn_date'], (int)$l['item_id'], $from, -$q);
-                Stock::move((int)$this->t['id'], (int)$l['id'], $this->t['txn_date'], (int)$l['item_id'], $to, $q, null, 0.0, -$value);
+                // v43: the stock arrives in the same production / expiry date groups it left in
+                Stock::move((int)$this->t['id'], (int)$l['id'], $this->t['txn_date'], (int)$l['item_id'], $to, $q, null, 0.0, -$value, Stock::$lastLots);
                 $this->setLineCost((int)$l['id'], -$value);
             }
         } finally {

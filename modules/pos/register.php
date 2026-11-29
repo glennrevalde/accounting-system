@@ -125,7 +125,9 @@ $cartRows = function (array $cart): array {
             'uom_id' => !empty($c['uom']) ? (int)$c['uom'] : null,
             'discount_kind' => ($c['dk'] ?? 'pct') === 'amt' ? 'amt' : 'pct',
             'discount_val' => to_num($c['disc'] ?? 0),
-            'tax_code_id' => $it['item_type'] === 'group' ? ItemGroups::taxCode($it) : $it['tax_code_id'], 'description' => $it['name']];
+            'tax_code_id' => $it['item_type'] === 'group' ? ItemGroups::taxCode($it) : $it['tax_code_id'], 'description' => $it['name'],
+            // v43: the production / expiry date group picked from the list (none: first in, first out)
+            'lot' => isset($c['lot']) && is_string($c['lot']) ? $c['lot'] : ''];
     }
     return $rows;
 };
@@ -203,7 +205,7 @@ if (is_post()) {
         if (!$rows) {
             fail('The cart is empty.');
         }
-        $lines = parse_item_lines($rows, 'sales', ['customer_id' => $customerId]);
+        $lines = parse_item_lines($rows, 'sales', ['customer_id' => $customerId, 'lots' => 'out', 'site_id' => $siteId, 'txn_id' => $recall ? (int)$recall['id'] : null]);
         foreach ($lines as &$l) {
             $l['site_id'] = $siteId;
         }
@@ -381,12 +383,31 @@ $items = DB::all("SELECT i.id, i.code, i.barcode, i.name, i.sales_price, i.item_
                    WHERE i.is_active = 1 AND i.item_type IN ('inventory','assembly','non_inventory','service','other_charge'" . (ItemGroups::ready() ? ",'group'" : '') . ")$fbWhere
                    ORDER BY " . ($fbMode ? 'i.fb_sort, i.name' : 'i.code'), ['s' => $siteId] + $fbParams);
 $itemUnits = Uom::unitsByItem(array_map(fn($r) => (int)$r['id'], $items));
+// v43: the production / expiry date groups of the items at the counter's site: each is offered on its own in the list
+// (the FB POS takes them first in, first out)
+$itemLots = !$fbMode && Lots::on() ? Lots::forItems(array_map(fn($r) => (int)$r['id'], $items), $siteId) : [];
+// expired stock that may not be sold is not offered
+if ($itemLots && Lots::blockExpired()) {
+    foreach ($itemLots as $iid => $groups) {
+        $itemLots[$iid] = array_values(array_filter($groups, fn($g) => $g['status'] !== 'expired'));
+    }
+}
 $taxRates = Lookup::taxRates();
 $adoptGroup = ItemGroups::adopt();
-$itemsJs = array_map(function ($r) use ($itemUnits, $taxRates, $adoptGroup, $fbMode) {
+// v44: the items that keep production and expiry dates: a sale takes at most the balance of each date group
+$lotTrackedPos = Lots::on() ? Lots::trackedIds(array_map(fn($r) => (int)$r['id'], $items)) : [];
+$itemsJs = array_map(function ($r) use ($itemUnits, $taxRates, $adoptGroup, $fbMode, $itemLots, $lotTrackedPos) {
     $row = ['id' => (int)$r['id'], 'code' => $r['code'], 'barcode' => $r['barcode'], 'name' => $r['name'], 'label' => item_label($r['code'], $r['name']), 'price' => (float)$r['sales_price'],
         'tax' => (float)$r['tax_rate'], 'stock' => in_array($r['item_type'], ['inventory', 'assembly'], true) ? (float)$r['on_hand'] : null,
         'units' => count($itemUnits[(int)$r['id']] ?? []) > 1 ? $itemUnits[(int)$r['id']] : []];
+    // (stock with no dates only: nothing to choose, the item is listed as before)
+    if (!empty($itemLots[(int)$r['id']]) && array_filter($itemLots[(int)$r['id']], fn($g) => $g['prod'] || $g['exp'])) {
+        $row['lots'] = array_map(fn($g) => ['key' => $g['key'], 'label' => $g['label'], 'qty' => $g['qty'], 'status' => $g['status'], 'days' => $g['days'],
+            'text' => Lots::pickText($g, false)], $itemLots[(int)$r['id']]);
+    }
+    if (isset($lotTrackedPos[(int)$r['id']])) {
+        $row['track'] = 1;
+    }
     if ($fbMode) {
         // the FB POS: its menu group, its place in the group, its picture
         $row['fb'] = (int)$r['fb_pos'] === 1;
@@ -440,7 +461,8 @@ if ($recallId && ($r = Txn::load($recallId)) && $r['status'] === 'suspended') {
             'qty' => (float)$l['uom_qty'] != 0.0 ? (float)$l['uom_qty'] : (float)$l['qty'],
             'price' => (float)$l['uom_rate'] != 0.0 ? (float)$l['uom_rate'] : (float)$l['rate'],
             'uom' => $l['uom_id'] ? (int)$l['uom_id'] : null, 'dk' => $l['discount_kind'] ?: 'pct',
-            'disc' => $l['discount_kind'] === 'amt' ? (float)$l['discount_amount'] : (float)$l['discount_pct']];
+            'disc' => $l['discount_kind'] === 'amt' ? (float)$l['discount_amount'] : (float)$l['discount_pct'],
+            'lot' => (!empty($l['production_date']) || !empty($l['expiry_date'])) ? Lots::key($l['production_date'] ?: null, $l['expiry_date'] ?: null) : null];
     }
     $initialCustomer = $r['customer_id'];
     $initialWalkin = (string)($r['payee_name'] ?? '');
@@ -621,14 +643,22 @@ if ($fbMode) {
   let sug = [], sugHi = -1, lastPick = 0;
   const hay = (i) => (i.label || (i.code + ' ' + i.name)).toLowerCase();
 
+  // v43: an item with production / expiry dates is offered once per date group, oldest first
+  const entries = (list) => {
+    const out = [];
+    list.forEach(it => { if (it.lots && it.lots.length) it.lots.forEach(l => out.push({ it, lot: l })); else out.push({ it, lot: null }); });
+    return out;
+  };
+  const lotOf = (it, key) => (it.lots || []).find(l => l.key === key) || null;
+  const lotText = (l) => l.text || l.label;
   function matches(q) {
     const low = q.trim().toLowerCase();
-    if (!low) return items.slice(0, 60);
+    if (!low) return entries(items).slice(0, 60);
     const words = low.split(/\s+/).filter(Boolean);
     const hit = items.filter(i => words.every(w => hay(i).indexOf(w) >= 0)
       || (i.barcode && String(i.barcode).toLowerCase().indexOf(low) >= 0));
     // whatever begins with what was typed is offered first
-    return hit.filter(i => hay(i).indexOf(low) === 0).concat(hit.filter(i => hay(i).indexOf(low) !== 0)).slice(0, 60);
+    return entries(hit.filter(i => hay(i).indexOf(low) === 0).concat(hit.filter(i => hay(i).indexOf(low) !== 0))).slice(0, 60);
   }
 
   // the part of the text that was typed is picked out, so it is clear why a line is on the list
@@ -651,10 +681,11 @@ if ($fbMode) {
     if (!sug.length) {
       sugBox.innerHTML = '<div class="scan-none">Nothing matches "' + esc(q) + '"</div>';
     } else {
-      sugBox.innerHTML = sug.map((it, i) =>
-        '<div class="scan-opt" role="option" data-i="' + i + '">'
+      sugBox.innerHTML = sug.map(({ it, lot }, i) =>
+        '<div class="scan-opt' + (lot ? ' has-lot lot-' + lot.status : '') + '" role="option" data-i="' + i + '">'
         + '<span class="scan-text"><span class="scan-name">' + markUp(it.name, words) + '</span>'
-        + '<span class="scan-sub">' + markUp(it.code, words) + (it.stock !== null ? ', stock ' + esc(it.stock) : '') + '</span></span>'
+        + '<span class="scan-sub">' + markUp(it.code, words) + (lot ? ', stock ' + esc(lot.qty) : (it.stock !== null ? ', stock ' + esc(it.stock) : '')) + '</span>'
+        + (lot ? '<span class="scan-lot"><i class="bi bi-calendar2-week"></i> ' + esc(lotText(lot)) + '</span>' : '') + '</span>'
         + '<span class="scan-price">' + fmt(priceOf(it)) + '</span></div>').join('');
     }
     paintSug();
@@ -731,11 +762,11 @@ if ($fbMode) {
   function pickSug(i) {
     if (Date.now() - lastPick < 400) return;
     lastPick = Date.now();
-    const it = sug[i];
-    if (!it) return;
+    const e = sug[i];
+    if (!e) return;
     hideSug();
     scan.classList.remove('is-invalid');
-    add(it, num(scanQty.value) || 1);
+    add(e.it, num(scanQty.value) || 1, e.lot ? e.lot.key : null);
     backToQty();
   }
 
@@ -749,7 +780,38 @@ if ($fbMode) {
     const el = e.target.closest('.scan-opt');
     if (el) pickSug(+el.dataset.i);
   });
+  // v44: an item that keeps production and expiry dates is sold up to the balance of each date group: a line of a
+  // group takes at most what is left of it, the lines left to the oldest stock at most what all the groups have left
+  function capCart() {
+    const used = {};
+    const notes = [];
+    cart.forEach((c) => {
+      const it = itemOf(c.item_id);
+      if (!it || !it.track || it.stock === null) return;
+      const f = factorOf(it, c);
+      const key = c.item_id + '#' + (c.lot || '');
+      let max;
+      if (c.lot) {
+        const g = lotOf(it, c.lot);
+        max = (g ? num(g.qty) : 0) - (used[key] || 0);
+      } else {
+        let named = 0;
+        cart.forEach((x) => { if (x.item_id === c.item_id && x.lot) named += num(x.qty) * factorOf(it, x); });
+        max = num(it.stock) - named - (used[key] || 0);
+      }
+      max = Math.max(0, r4(max));
+      if (num(c.qty) * f > max + 0.00005) {
+        const g = c.lot ? lotOf(it, c.lot) : null;
+        c.qty = r4(Math.floor(max / f * 10000) / 10000);
+        notes.push(it.code + ': only ' + r4(max) + (g ? ' left with ' + g.label + '. Add the rest from another date group.' : ' left at this counter.'));
+      }
+      used[key] = (used[key] || 0) + num(c.qty) * f;
+    });
+    for (let i = cart.length - 1; i >= 0; i--) if (num(cart[i].qty) <= 0) cart.splice(i, 1);
+    if (notes.length && window.AppToast) window.AppToast(notes.join(' '), 'warn');
+  }
   function render() {
+    capCart();
     tbody.innerHTML = '';
     let sub = 0, tax = 0, disc = 0;
     cart.forEach((c, idx) => {
@@ -762,7 +824,9 @@ if ($fbMode) {
         ? `<select class="form-select form-select-sm" data-k="uom">${units.map(u => `<option value="${u.id}" data-factor="${u.factor}"${String(u.id) === String(c.uom) ? ' selected' : ''}>${esc(u.code)}</option>`).join('')}</select>`
         : '';
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td><div class="fw-semibold">${esc(it.name)}</div><div class="small text-muted">${esc(it.code)}${it.stock !== null ? ', stock ' + it.stock : ''}</div></td>
+      const lot = c.lot ? lotOf(it, c.lot) : null;
+      const lotLine = c.lot ? `<div class="small pos-lot lot-${lot ? lot.status : 'ok'}"><i class="bi bi-calendar2-week"></i> ${esc(lot ? lotText(lot) : c.lot.replace('|', ' / '))}</div>` : ((it.lots || []).length ? '<div class="small text-muted pos-lot">Oldest dates first</div>' : '');
+      tr.innerHTML = `<td><div class="fw-semibold">${esc(it.name)}</div><div class="small text-muted">${esc(it.code)}${lot ? ', stock ' + lot.qty : (it.stock !== null ? ', stock ' + it.stock : '')}</div>${lotLine}</td>
         <td><input class="form-control form-control-sm text-end" data-k="qty" value="${c.qty}"></td>
         <td>${uomCell}</td>
         <td><input class="form-control form-control-sm text-end" data-k="price" value="${c.price}"></td>
@@ -812,14 +876,16 @@ if ($fbMode) {
     document.getElementById('tDue').textContent = fmt(Math.max(0, total - paid));
     window.posTotal = total;
   }
-  function add(it, q) {
+  function add(it, q, lot) {
     const units = it.units || [];
     const def = units.filter(u => u.sd)[0] || units.filter(u => u.base)[0] || null;
     const factor = def ? num(def.factor) || 1 : 1;
     const price = r4(priceOf(it) * factor);
-    const ex = cart.find(c => c.item_id === it.id && !c.disc && c.price === price && String(c.uom || '') === String(def ? def.id : ''));
+    // v43: an item with a single date group takes it; with several, the group picked from the list
+    if (!lot && (it.lots || []).length === 1) lot = it.lots[0].key;
+    const ex = cart.find(c => c.item_id === it.id && !c.disc && c.price === price && String(c.uom || '') === String(def ? def.id : '') && String(c.lot || '') === String(lot || ''));
     if (ex) ex.qty = r2(ex.qty + q);
-    else cart.push({item_id: it.id, qty: q, price: price, disc: 0, dk: 'pct', uom: def ? def.id : null, auto: true});
+    else cart.push({item_id: it.id, qty: q, price: price, disc: 0, dk: 'pct', uom: def ? def.id : null, auto: true, lot: lot || null});
     render();
   }
   // units in the line's unit of measure
@@ -844,6 +910,8 @@ if ($fbMode) {
     const v = scanQty.value.trim();
     // a barcode scanned while the cursor is still on the quantity: sell one of it
     const scanned = v !== '' && (!/^\d*\.?\d+$/.test(v.replace(/,/g, '')) || v.length >= 8) ? (byCode[v] || byCode[v.toLowerCase()] || null) : null;
+    // v43: an item with several production / expiry date groups: its groups are listed to pick from
+    if (scanned && (scanned.lots || []).length > 1) { scanQty.value = '1'; scan.value = scanned.code; scan.focus(); showSug(); sugHi = 0; paintSug(); return; }
     if (scanned) { add(scanned, 1); backToQty(); return; }
     if (!(num(v) > 0)) { scanQty.classList.add('is-invalid'); scanQty.select(); return; }
     scanQty.classList.remove('is-invalid');
@@ -876,13 +944,16 @@ if ($fbMode) {
     e.preventDefault();
     const raw = scan.value.trim();
     // a barcode or a code typed in full wins; otherwise the line highlighted on the list, then a single match
-    const it = byCode[raw] || byCode[raw.toLowerCase()]
-      || (!sugBox.hidden && sugHi >= 0 ? sug[sugHi] : null)
-      || find(scan.value);
-    if (!it) { scan.classList.add('is-invalid'); return; }
+    const coded = byCode[raw] || byCode[raw.toLowerCase()];
+    const picked = !sugBox.hidden && sugHi >= 0 ? sug[sugHi] : null;
+    // v43: a code of an item with several production / expiry date groups shows its groups to pick from
+    if (coded && (coded.lots || []).length > 1 && !(picked && picked.it === coded)) { showSug(); sugHi = 0; paintSug(); return; }
+    const found = coded || (picked ? null : find(scan.value));
+    const ent = picked && (!coded || picked.it === coded) ? picked : (found ? { it: found, lot: null } : null);
+    if (!ent) { scan.classList.add('is-invalid'); return; }
     hideSug();
     scan.classList.remove('is-invalid');
-    add(it, num(scanQty.value) || 1);
+    add(ent.it, num(scanQty.value) || 1, ent.lot ? ent.lot.key : null);
     backToQty();
   });
   if (document.activeElement === scanQty) scanQty.select();

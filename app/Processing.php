@@ -385,6 +385,16 @@ final class Processing
                 'description' => mb_substr(trim((string)($r['description'] ?? '')), 0, 255) ?: $item['name'],
                 'planned_qty' => ($r['planned_qty'] ?? '') === '' ? null : to_num($r['planned_qty']),
             ];
+            // v43: an output that keeps dates gets its production date (the order date when left blank) and expiry date;
+            // the inputs are taken first in, first out
+            if (Lots::itemTracked($itemId)) {
+                $orderDate = valid_date((string)p('txn_date')) ? (string)p('txn_date') : null;
+                $prod = Lots::date(($r['production_date'] ?? '') !== '' ? $r['production_date'] : $orderDate, 'production date for ' . $item['code']);
+                $exp = Lots::date($r['expiry_date'] ?? '', 'expiry date for ' . $item['code']);
+                Lots::check($prod, $exp, $item['code'], true, $orderDate);
+                $row['production_date'] = $prod;
+                $row['expiry_date'] = $exp;
+            }
             if (!empty($r['id']) && ctype_digit((string)$r['id'])) {
                 $row['id'] = (int)$r['id'];
             }

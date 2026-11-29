@@ -129,6 +129,27 @@ layout_start('Inventory Center', ['actions' => $newMenu]);
         <?php foreach ($openDocs as $d): ?><tr><td><?= Txn::link($d, Txn::ref($d)) ?></td><td class="num"><?= qty((float)$d['qty'] - (float)$d['qty_fulfilled']) ?></td><td><?= h(fdate($d['due_date'] ?: $d['ship_date'])) ?></td></tr><?php endforeach; ?>
         <?php if (!$openDocs): ?><tr><td class="text-muted">None</td></tr><?php endif; ?></table></div></div>
     </div>
+    <?php
+      // v43: the stock by production / expiry date group (items that keep dates)
+      $lotRows = [];
+      if (Lots::ready() && DB::value('SELECT 1 FROM inventory_movements WHERE item_id = :i AND (production_date IS NOT NULL OR expiry_date IS NOT NULL) LIMIT 1', ['i' => $sel['id']])) {
+          $lotRows = DB::all('SELECT m.site_id, s.name AS site, m.production_date AS p, m.expiry_date AS e, SUM(m.qty) AS q FROM inventory_movements m JOIN sites s ON s.id = m.site_id
+                               WHERE m.item_id = :i' . ($siteId ? ' AND m.site_id = :s' : '') . ' GROUP BY m.site_id, s.name, m.production_date, m.expiry_date HAVING ABS(SUM(m.qty)) >= 0.00005
+                               ORDER BY m.expiry_date IS NULL DESC, m.expiry_date, m.production_date, s.name', ['i' => $sel['id']] + ($siteId ? ['s' => $siteId] : []));
+      }
+    ?>
+    <?php if ($lotRows): ?>
+      <div class="card mb-3"><div class="card-header d-flex justify-content-between"><span>Production and expiry dates<?= $siteId ? ' at ' . h($siteName) : '' ?></span><?= page_link('rpt.stock_by_lot', ['item_id' => $sel['id'], 'site_id' => $siteId], 'Report', 'btn-link btn-sm p-0') ?></div>
+        <div class="table-responsive"><table class="table table-sm mb-0">
+        <thead><tr><?= $siteId ? '' : '<th>Site</th>' ?><th>Production date</th><th>Expiry date</th><th>Status</th><th class="num">On hand</th></tr></thead>
+        <?php foreach ($lotRows as $lr): $st = !$lr['p'] && !$lr['e'] ? 'nodates' : Lots::status($lr['e'] ?: null); $dl = Lots::daysLeft($lr['e'] ?: null); ?>
+          <tr class="<?= $st === 'expired' ? 'lot-expired-row' : ($st === 'expiring' ? 'lot-expiring-row' : '') ?>"><?= $siteId ? '' : '<td>' . h($lr['site']) . '</td>' ?>
+            <td><?= h($lr['p'] ? fdate($lr['p']) : '') ?></td><td><?= h($lr['e'] ? fdate($lr['e']) : '') ?></td>
+            <td class="small"><?= h(['nodates' => 'No dates', 'expired' => 'Expired ' . abs((int)$dl) . ' day' . (abs((int)$dl) === 1 ? '' : 's') . ' ago', 'expiring' => 'Expires in ' . (int)$dl . ' day' . ((int)$dl === 1 ? '' : 's'), 'ok' => 'Good'][$st]) ?></td>
+            <td class="num<?= (float)$lr['q'] < 0 ? ' neg' : '' ?>"><?= qty($lr['q']) ?></td></tr>
+        <?php endforeach; ?>
+        </table></div></div>
+    <?php endif; ?>
     <?php if ($comps): ?>
       <div class="card mb-3"><div class="card-header">Bill of materials</div><table class="table table-sm mb-0"><?php foreach ($comps as $c): ?><tr><td><?= h($c['code']) ?></td><td><?= h($c['name']) ?></td><td class="num"><?= qty($c['qty']) ?></td></tr><?php endforeach; ?></table></div>
     <?php endif; ?>
@@ -149,7 +170,7 @@ layout_start('Inventory Center', ['actions' => $newMenu]);
       <div class="table-responsive" style="max-height:420px"><table class="table table-sm table-tight mb-0">
       <thead><tr><th>Date</th><th>Transaction</th><?= $siteId ? '' : '<th>Site</th>' ?><th class="num">Qty</th><?= $viewCosts ? '<th class="num">Unit cost</th><th class="num">Value</th><th class="num">Avg after</th>' : '' ?><th class="num" title="<?= $siteId ? 'Quantity at ' . h($siteName) : 'Quantity at all sites' ?> after the transaction, counted from the first movement"><?= $siteId ? h($siteName) . ' after' : 'On hand after' ?></th></tr></thead>
       <?php foreach ($moves as $m): $after = (float)$m['balance']; ?>
-        <tr><td><?= h(fdate($m['txn_date'])) ?></td><td class="wrap-link"><?= Txn::link(['id' => $m['tid'], 'txn_type' => $m['txn_type'], 'txn_no' => $m['txn_no']], Txn::label($m['txn_type']) . ' ' . $m['txn_no']) ?><?php if (abs((float)$m['qty']) < 0.00005): ?><div class="small text-muted"><?= $m['txn_type'] === 'inventory_adjustment' ? 'Value adjustment' : 'Below-zero stock settled at this cost' ?></div><?php endif; ?></td><?= $siteId ? '' : '<td>' . h($m['site']) . '</td>' ?>
+        <tr><td><?= h(fdate($m['txn_date'])) ?></td><td class="wrap-link"><?= Txn::link(['id' => $m['tid'], 'txn_type' => $m['txn_type'], 'txn_no' => $m['txn_no']], Txn::label($m['txn_type']) . ' ' . $m['txn_no']) ?><?php if (abs((float)$m['qty']) < 0.00005): ?><div class="small text-muted"><?= $m['txn_type'] === 'inventory_adjustment' ? 'Value adjustment' : 'Below-zero stock settled at this cost' ?></div><?php endif; ?><?php if (!empty($m['production_date']) || !empty($m['expiry_date'])): ?><div class="small lot-note"><?= h(Lots::label($m['production_date'] ?: null, $m['expiry_date'] ?: null)) ?></div><?php endif; ?></td><?= $siteId ? '' : '<td>' . h($m['site']) . '</td>' ?>
           <td class="num"><?= qty($m['qty']) ?></td><?php if ($viewCosts): ?><td class="num"><?= money($m['unit_cost']) ?></td><td class="num"><?= money($m['total_cost']) ?></td><td class="num"><?= money($m['avg_after']) ?></td><?php endif; ?><td class="num<?= $after < -0.00001 ? ' neg' : '' ?>"><?= qty($after) ?></td></tr>
       <?php endforeach; ?>
       <?php if ($moves && $broughtForward !== null): $span = ($siteId ? 3 : 4) + ($viewCosts ? 3 : 0); ?>

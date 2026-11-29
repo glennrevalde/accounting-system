@@ -1,0 +1,77 @@
+G-SMaRT Accounting - version 45 (2027-03-04)
+=============================================
+
+This package holds only the files that were added or changed since version 44.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+1. Back up the database.
+2. Run database/migrations/2027_03_04_inventory_gl_variance.sql on it
+   (phpMyAdmin: Import; Navicat: Execute SQL File). It works on MySQL 5.5 and
+   can be run a second time. It adds the report Inventory GL Variance for the
+   roles that may open Inventory Valuation Summary. No table or column is
+   added, nothing is deleted and no amount changes. With several companies,
+   run it on every company's database (Super Admin: Companies > Update
+   databases).
+3. Press Ctrl+F5 once in the browser (the style sheet changed).
+
+The message on Inventory Valuation Summary
+------------------------------------------
+"Inventory asset account(s) per ledger: ... differs (check journal entries
+posted directly to the inventory account)" compared the ledger with the total
+of the items listed. Two things made it less useful:
+ - Inactive items were left out of the report and its total, although their
+   stock is still in the inventory account. They are now listed, marked
+   "(inactive)", and the comparison uses the value of all the stock (every
+   item, every site, active or not).
+ - It did not say by how much, or which entries. It now shows the ledger, the
+   stock value of all items and the Variance (ledger less stock), with the link
+   "Show the transactions that make the variance". With an item filter the
+   line says that the total shown is only part of the stock.
+
+New report: Inventory Reports > Inventory GL Variance
+-----------------------------------------------------
+For every transaction up to the As of date: what it posted to the inventory
+asset account(s) and what it added to or took from the value of the stock.
+The transactions where the two differ are listed; their variances add up to
+the variance on Inventory Valuation Summary.
+ - Columns: Date, Type, Num (opens the transaction), Name, Memo, Inventory
+   account, Per ledger, Stock value, Variance, Likely cause.
+ - Show: every transaction with a variance / posted to the inventory account,
+   no stock moved / stock moved, not in the inventory account / ledger and
+   stock value differ. Leave out rounding (under 1.00).
+ - Causes, with "What to do" under the summary line:
+     Journal entry to the inventory account: void it and use Adjust
+       Quantity/Value on Hand, or post it to another account.
+     Opening balance to the inventory account: enter the opening stock on the
+       items instead.
+     Account line to the inventory account, no item (checks, cash vouchers,
+       bills): enter the goods on the Items tab, or use an expense account.
+     Stock value posted to another account (the item's inventory asset account
+       was changed after posting): Utilities: Verify & Rebuild Data.
+     Stock moved, nothing in the inventory account: Verify & Rebuild Data.
+     Ledger amount differs from the stock value: Verify & Rebuild Data.
+     Rounding.
+ - Print, Save as PDF, Export to spreadsheet, as every report. The cost columns
+   are shown to users who may view costs.
+Utilities: Verify Data names the report when the inventory check fails.
+
+Files
+-----
+New:
+  database/migrations/2027_03_04_inventory_gl_variance.sql
+  assets/manual/img/rpt_inv_gl_variance__report.jpg,
+  rpt_inv_valuation_summary__variance.jpg     User's Manual pictures
+  UPGRADE_v45.txt
+Changed:
+  app/reports/inventory.php   the report, and the comparison on Inventory
+                              Valuation Summary
+  app/registry.php, app/Schema.php, app/Maintenance.php
+  assets/css/app.css
+  database/accounting_system.sql, database/accounting_system_clean.sql
+                              (new installs)
+  views/manual/chapters/07-inventory.html, views/manual/manual.json,
+  views/manual/search.json
+  README.md

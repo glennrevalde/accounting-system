@@ -1,0 +1,74 @@
+G-SMaRT Accounting - version 46 (2027-03-04)
+=============================================
+
+This package holds only the files that were added or changed since version 45.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+No migration. Version 45's 2027_03_04_inventory_gl_variance.sql must already
+have been run (the program asks for it if not). Press Ctrl+F5 once in the
+browser.
+
+Why Rebuild Data did not clear "Inventory ledger matches the inventory
+movements"
+--------------------------------------------------------------------------
+Rebuild Data posts again, in date order, every transaction that moved stock,
+so their ledger amounts become the stock value. A transaction that put an
+amount in the inventory account WITHOUT moving any item's stock is not a stock
+transaction; posting it again gives the same amount, so the variance stays:
+ - journal entries and opening balances to the inventory account;
+ - Expenses-tab (account) lines of checks, cash vouchers and bills to the
+   inventory account;
+ - services, non-inventory parts and other charges whose account on the Item
+   List is the inventory account (new in this version's check);
+ - ledger lines left by a transaction that no longer exists.
+These need a person to correct them on the transaction or the item.
+
+What changed
+------------
+ - Utilities: Verify Data: the inventory check now gives the variance and what
+   it is made of (for example "Journal entry to the inventory account: 2
+   (500.00)"), and says which part Rebuild Data cannot change.
+ - Inventory Reports > Inventory GL Variance:
+     * new cause "Item that is not stocked, posted to the inventory account
+       (item codes)";
+     * a transaction with an account line or a non-stocked item in the
+       inventory account is named for it even when it also moved stock;
+     * a column "Fixed by": Rebuild Data or By hand (red edge);
+     * Show: "Needs a person to correct it (Rebuild Data cannot)" and "Put
+       right by Rebuild Data";
+     * the summary line says how many lines need a person, and for how much.
+ - Rebuild Data also posts again the transactions of items that are not
+   stocked but post to the inventory account: once such an item's account is
+   corrected on the Item List, one rebuild moves its old purchases to the new
+   account.
+
+How to clear the variance
+-------------------------
+1. Back up the database.
+2. Utilities: Verify & Rebuild Data > Rebuild data (clears the "Rebuild Data"
+   lines).
+3. Open Inventory Reports > Inventory GL Variance, Show: Needs a person to
+   correct it. For each line follow "What to do": void the journal entry and
+   use Adjust Quantity/Value on Hand; move an Expenses-tab line to the Items tab
+   or an expense account; change the account of a non-stocked item on the Item
+   List, then rebuild once more.
+4. Run Verify Data again.
+
+Files
+-----
+New:
+  app/InvRecon.php           the ledger against the stock, transaction by
+                             transaction, and the causes
+  UPGRADE_v46.txt
+Changed:
+  app/Maintenance.php        Verify Data message; Rebuild Data posts again the
+                             transactions of non-stocked items in the
+                             inventory account
+  app/reports/inventory.php  Inventory GL Variance uses app/InvRecon.php
+  assets/manual/img/rpt_inv_gl_variance__report.jpg
+  views/manual/chapters/07-inventory.html, 11-administration.html,
+  views/manual/search.json
+  README.md

@@ -292,7 +292,10 @@ handle_post(function () use ($t, $docType, $pageKey, $isSalesDoc, $type) {
             $h['restock'] = p('restock') === '1' ? 1 : 0;
             $h['site2_id'] = pint('site2_id');
         }
-        $lines = parse_item_lines(grid_rows('lines'), 'sales', ['customer_id' => $cust]);
+        // v43: production and expiry dates: a date group chosen on invoices and sales receipts, typed on returns
+        $lotDir = in_array($docType, ['invoice', 'sales_receipt'], true) ? 'out' : ($docType === 'credit_memo' && $h['restock'] ? 'in' : null);
+        $lines = parse_item_lines(grid_rows('lines'), 'sales', ['customer_id' => $cust, 'lots' => $lotDir, 'txn_date' => $h['txn_date'],
+            'site_id' => $docType === 'credit_memo' ? ($h['site2_id'] ?: $h['site_id']) : $h['site_id'], 'txn_id' => $id]);
         // billable costs added to the invoice
         foreach ((array)($_POST['billable_add'] ?? []) as $srcLine) {
             $bl = DB::row('SELECT l.*, t.txn_no, v.name AS vendor FROM transaction_lines l JOIN transactions t ON t.id = l.txn_id LEFT JOIN vendors v ON v.id = t.vendor_id
@@ -377,7 +380,11 @@ handle_post(function () use ($t, $docType, $pageKey, $isSalesDoc, $type) {
         if ($docType !== 'purchase_order') {
             $lines = parse_expense_lines(grid_rows('expenses'));
         }
-        $lines = array_merge($lines, parse_item_lines(grid_rows('lines'), 'purchase'));
+        // v43: production and expiry dates typed on bills and checks (required when tracking is on), a date group
+        // chosen on supplier debit memos (stock returned to the supplier)
+        $lotDir = in_array($docType, ['bill', 'check'], true) ? 'in' : ($docType === 'vendor_credit' ? 'out' : null);
+        $lines = array_merge($lines, parse_item_lines(grid_rows('lines'), 'purchase', ['lots' => $lotDir, 'lots_required' => $lotDir === 'in',
+            'txn_date' => $h['txn_date'], 'site_id' => $h['site_id'], 'txn_id' => $id]));
         if (!$lines) {
             fail('Add at least one expense or item line.');
         }
@@ -582,13 +589,16 @@ if ($source && !is_post()) {
 </ul>
 <div class="tab-content card card-body mb-3 border-top-0 rounded-0 rounded-bottom">
   <div class="tab-pane fade show active" id="tabExp"><?= expense_grid($expenseLines) ?></div>
-  <div class="tab-pane fade" id="tabItems"><?= item_grid($lines, ['mode' => 'purchase', 'show_site' => true, 'show_job' => true, 'min_rows' => 2]) ?></div>
+  <div class="tab-pane fade" id="tabItems"><?= item_grid($lines, ['mode' => 'purchase', 'show_site' => true, 'show_job' => true, 'min_rows' => 2,
+      'lots' => $docType === 'vendor_credit' ? 'out' : 'in', 'lot_site' => (int)fv('site_id', $rec, $defaultSite), 'lot_txn' => $t['id'] ?? null]) ?></div>
 </div>
 <?php elseif ($docType === 'purchase_order'): ?>
 <div class="card card-body mb-3"><?= item_grid($lines, ['mode' => 'purchase', 'show_site' => false, 'show_job' => true, 'show_fulfilled' => $t ? 'Received' : '', 'show_closed' => (bool)$t]) ?></div>
 <?php else: ?>
 <?= $groupSwitch !== '' ? '<div class="mb-2">' . $groupSwitch . '</div>' : '' ?>
-<div class="card card-body mb-3"><?= item_grid($lines, ['mode' => 'sales', 'show_disc' => $docType !== 'statement_charge', 'show_site' => false, 'show_fulfilled' => ($docType === 'sales_order' && $t) ? 'Invoiced' : '', 'show_closed' => $docType === 'sales_order' && $t, 'min_rows' => $docType === 'statement_charge' ? 1 : 3]) ?></div>
+<div class="card card-body mb-3"><?= item_grid($lines, ['mode' => 'sales', 'show_disc' => $docType !== 'statement_charge', 'show_site' => false, 'show_fulfilled' => ($docType === 'sales_order' && $t) ? 'Invoiced' : '', 'show_closed' => $docType === 'sales_order' && $t, 'min_rows' => $docType === 'statement_charge' ? 1 : 3,
+    'lots' => in_array($docType, ['invoice', 'sales_receipt'], true) ? 'out' : ($docType === 'credit_memo' ? 'in' : ''),
+    'lot_site' => (int)fv('site_id', $rec, $source['site_id'] ?? $defaultSite), 'lot_txn' => $t['id'] ?? null]) ?></div>
 <?php endif; ?>
 
 <?php

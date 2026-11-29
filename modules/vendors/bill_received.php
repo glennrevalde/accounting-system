@@ -32,10 +32,15 @@ handle_post(function () use ($receipt, $pageKey) {
             $r['item_id'] = $existing[$lid]['item_id'];
             $r['source_line_id'] = $existing[$lid]['source_line_id'];
             $r['site_id'] = $existing[$lid]['site_id'];
+            // v43: the production and expiry dates stay as received
+            if (Lots::ready()) {
+                $r['production_date'] = $existing[$lid]['production_date'] ?? null;
+                $r['expiry_date'] = $existing[$lid]['expiry_date'] ?? null;
+            }
         }
     }
     unset($r);
-    $lines = parse_item_lines($rows, 'purchase');
+    $lines = parse_item_lines($rows, 'purchase', ['lots' => 'in', 'txn_date' => $receipt['txn_date']]);
     $expenses = parse_expense_lines(grid_rows('expenses'));
     $date = pdate('txn_date', today());
     $termsId = pint('terms_id');

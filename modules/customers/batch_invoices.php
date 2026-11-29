@@ -39,7 +39,7 @@ handle_post(function () use ($pageKey) {
         fail('Select at least one customer.');
     }
     $rows = grid_rows('lines');
-    $template = parse_item_lines($rows, 'sales');
+    $template = parse_item_lines($rows, 'sales', ['lots' => 'out']);
     if (!$template) {
         fail('Enter the items to bill.');
     }
@@ -76,7 +76,9 @@ handle_post(function () use ($pageKey) {
                 }
             }
             unset($r);
-            $lines = parse_item_lines($custRows, 'sales', ['customer_id' => $cid]);
+            // v43: the production / expiry date group chosen on a line is taken for every customer (each invoice checks
+            // what is left of it), or first in, first out
+            $lines = parse_item_lines($custRows, 'sales', ['customer_id' => $cid, 'lots' => 'out', 'site_id' => pint('site_id')]);
             Txn::save('invoice', [
                 'txn_date' => $date,
                 'customer_id' => $cid,
@@ -146,7 +148,8 @@ if ($done):
       <?= check_field('use_price_levels', "Use each customer's price level", fv('use_price_levels', $rec, 1)) ?>
       <p class="small text-muted mb-0">Each invoice uses the customer's own terms, due date, sales rep and tax code.</p>
     </div></div>
-    <div class="card card-body mb-3"><?= item_grid($mem ? $mem['lines'] : array_values(array_filter(grid_rows('lines'), fn($r) => !empty($r['item_id']))), ['mode' => 'sales', 'show_disc' => true, 'show_site' => false, 'min_rows' => 2]) ?>
+    <div class="card card-body mb-3"><?= item_grid($mem ? $mem['lines'] : array_values(array_filter(grid_rows('lines'), fn($r) => !empty($r['item_id']))), ['mode' => 'sales', 'show_disc' => true, 'show_site' => false, 'min_rows' => 2,
+        'lots' => 'out', 'lot_site' => (int)fv('site_id', $rec, array_key_first(Lookup::sites()))]) ?>
       <div class="mt-2"><?= totals_box() ?></div><p class="small text-muted mb-0">Totals shown per invoice before customer-specific prices.</p></div>
     <?= Approval::fields() ?>
     <div class="d-flex flex-wrap gap-2 align-items-center mt-3">

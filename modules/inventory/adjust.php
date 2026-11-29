@@ -212,10 +212,63 @@ if ($edit) {
     }
 }
 
+// v43: the production / expiry date groups of the items that keep dates, by site (without this adjustment when it is
+// edited): what a line can take stock from, or add stock to
+$lotOn = Lots::on();
+$lotTracked = $lotOn ? Lots::trackedIds(array_keys($byId)) : [];
+$lotData = [];
+if ($lotTracked) {
+    [$lin, $lp] = DB::in('adl', array_keys($lotTracked));
+    $lsql = "SELECT item_id, site_id, production_date AS pd, expiry_date AS ed, SUM(qty) AS q FROM inventory_movements WHERE item_id IN $lin";
+    if ($edit) {
+        $lsql .= ' AND txn_id <> :x';
+        $lp['x'] = (int)$edit['id'];
+    }
+    foreach (DB::all($lsql . ' GROUP BY item_id, site_id, production_date, expiry_date HAVING ABS(SUM(qty)) >= 0.00005', $lp) as $r) {
+        $prod = $r['pd'] ?: null;
+        $exp = $r['ed'] ?: null;
+        $lotData[(int)$r['item_id']][(int)$r['site_id']][] = ['key' => Lots::key($prod, $exp), 'prod' => $prod, 'exp' => $exp, 'qty' => round((float)$r['q'], 4),
+            'label' => Lots::label($prod, $exp), 'status' => Lots::status($exp), 'days' => Lots::daysLeft($exp)];
+        $last = &$lotData[(int)$r['item_id']][(int)$r['site_id']][array_key_last($lotData[(int)$r['item_id']][(int)$r['site_id']])];
+        $last['text'] = Lots::pickText($last);
+        unset($last);
+    }
+    foreach ($lotData as &$bySite) {
+        foreach ($bySite as &$groups) {
+            usort($groups, [Lots::class, 'fifoOrder']);
+        }
+        unset($groups);
+    }
+    unset($bySite);
+}
+
+/**
+ * v43: the date group of an adjustment line: [prod, exp, chosen] from the posted row; chosen = a group (or new dates)
+ * was picked, so the line's "Qty on hand" is that group's. Fails on dates that do not make sense.
+ */
+function adjust_line_lot(array $r, int $iid, string $label, ?string $txnDate): array
+{
+    if (!Lots::itemTracked($iid)) {
+        return [null, null, false];
+    }
+    $lot = (string)($r['lot'] ?? '');
+    if ($lot === '__new') {
+        $prod = Lots::date($r['production_date'] ?? '', 'production date for ' . $label);
+        $exp = Lots::date($r['expiry_date'] ?? '', 'expiry date for ' . $label);
+        Lots::check($prod, $exp, $label, true, $txnDate);
+        return [$prod, $exp, true];
+    }
+    if ($lot !== '') {
+        [$prod, $exp] = Lots::split($lot);
+        return [$prod, $exp, true];
+    }
+    return [null, null, false];
+}
+
 handle_post(function () use ($pageKey, $mode, $siteId, $byId, $entry, $sites, $edit) {
     if (p('memorize') === '1') {
         // "Memorize Adjustment": what is typed on the form is kept as a pro-forma, to be loaded and revised next time
-        $keep = ['item_id', 'new_qty', 'qty_diff', 'uom_id', 'new_value', 'class_id'];
+        $keep = ['item_id', 'new_qty', 'qty_diff', 'uom_id', 'new_value', 'class_id', 'lot', 'production_date', 'expiry_date'];
         $lines = [];
         if ($entry === 'item') {
             foreach ((array)($_POST['lines'] ?? []) as $r) {
@@ -289,10 +342,13 @@ function adjust_post_lines(?array $edit, string $pageKey, string $mode, int $sit
                 fail('An item on the lines is not an active inventory part or assembly.');
             }
             $it = $byId[$iid];
-            if (isset($seen[$iid])) {
-                fail($it['code'] . ' is on two lines. Keep it on one line.');
+            // v43: one line per item, or per item and production / expiry date group
+            [$lotProd, $lotExp, $lotChosen] = adjust_line_lot($r, $iid, $it['code'], pdate('txn_date', today()));
+            $seenKey = $iid . ($lotChosen ? '|' . Lots::key($lotProd, $lotExp) : '');
+            if (isset($seen[$seenKey]) || ($lotChosen && isset($seen[$iid])) || (!$lotChosen && array_filter(array_keys($seen), fn($k) => str_starts_with((string)$k, $iid . '|')))) {
+                fail($it['code'] . ' is on two lines' . ($lotChosen ? ' with the same dates' : '') . '. Keep it on one line' . ($lotChosen ? ', or choose a different date group' : '') . '.');
             }
-            $seen[$iid] = true;
+            $seen[$seenKey] = true;
             // the unit typed in: the item's own unit, or one of its U/M set
             $uomId = (int)($r['uom_id'] ?? 0);
             $factor = 1.0;
@@ -315,6 +371,10 @@ function adjust_post_lines(?array $edit, string $pageKey, string $mode, int $sit
             $diffTyped = trim((string)($r['qty_diff'] ?? ''));
             // on an edit the adjustment is already off the books: what the site has now is the base
             $base = $edit ? Stock::onHand($iid, $siteId) : (float)$it['site_qty'];
+            if ($lotChosen) {
+                // a date group chosen: the line's quantity on hand is that group's at the site
+                $base = Lots::qty($iid, $siteId, $lotProd, $lotExp);
+            }
             if ($mode !== 'value') {
                 if ($newQty !== '') {
                     $qtyDiff = to_num($newQty) * $factor - $base;
@@ -330,11 +390,22 @@ function adjust_post_lines(?array $edit, string $pageKey, string $mode, int $sit
                 continue;
             }
             $lineClass = Classes::ready() && (int)($r['class_id'] ?? 0) ? (int)$r['class_id'] : $headerClass;
-            $lines[] = [
+            if (Lots::itemTracked($iid) && $qtyDiff > 0.00001 && !$lotChosen) {
+                fail($it['code'] . ': choose the production / expiry date group the stock is added to, or "New dates" and enter them.');
+            }
+            if ($lotChosen && $qtyDiff < -0.00001 && $base + $qtyDiff < -0.00005 && Settings::get('allow_negative_stock', '1') !== '1') {
+                fail($it['code'] . ': only ' . qty(max(0, $base)) . ' left with ' . Lots::label($lotProd, $lotExp) . ' at this site.');
+            }
+            $line = [
                 'line_kind' => 'item', 'item_id' => $iid, 'qty' => round($qtyDiff, 4), 'rate' => 0, 'value_change' => $valueDiff,
                 'site_id' => $siteId, 'description' => $reason, 'class_id' => $lineClass, 'customer_id' => $customerId,
                 'unit' => $unitCode, 'uom_id' => $uomId ?: null, 'uom_factor' => $factor, 'uom_qty' => $uomId ? round($qtyDiff / $factor, 4) : 0,
             ];
+            if (Lots::ready() && Lots::on()) {
+                $line['production_date'] = $lotProd;
+                $line['expiry_date'] = $lotExp;
+            }
+            $lines[] = $line;
             $totalValue += abs($qtyDiff * (float)$it['avg_cost']) + abs($valueDiff);
         }
         if (!$lines) {
@@ -350,6 +421,48 @@ function adjust_post_lines(?array $edit, string $pageKey, string $mode, int $sit
             $it = $byId[$iid];
             $qtyDiff = 0.0;
             $valueDiff = 0.0;
+            // v43: an item that keeps dates is counted by production / expiry date group, one row each
+            if ($mode !== 'value' && !empty($r['lots']) && is_array($r['lots']) && Lots::itemTracked($iid)) {
+                foreach ($r['lots'] as $key => $lr) {
+                    if (!isset($lr['new_qty']) || trim((string)$lr['new_qty']) === '') {
+                        continue;
+                    }
+                    [$gp, $ge] = Lots::split((string)$key);
+                    $d = round(to_num($lr['new_qty']) - Lots::qty($iid, $siteId, $gp, $ge), 4);
+                    if (abs($d) < 0.00001) {
+                        continue;
+                    }
+                    if ($d > 0 && !$gp && !$ge) {
+                        fail($it['code'] . ': stock added to an item that keeps dates needs its production and expiry dates. Use the row "Add stock with dates" or Per Item Adjustment.');
+                    }
+                    $lines[] = ['line_kind' => 'item', 'item_id' => $iid, 'qty' => $d, 'rate' => 0, 'value_change' => 0,
+                        'site_id' => $siteId, 'description' => $reason, 'class_id' => $headerClass, 'customer_id' => $customerId,
+                        'production_date' => $gp, 'expiry_date' => $ge];
+                    $qtyDiff += $d;
+                    $totalValue += abs($d * (float)$it['avg_cost']);
+                }
+                // stock with new dates
+                if (isset($r['add_qty']) && trim((string)$r['add_qty']) !== '' && to_num($r['add_qty']) > 0) {
+                    $prod = Lots::date($r['production_date'] ?? '', 'production date for ' . $it['code']);
+                    $exp = Lots::date($r['expiry_date'] ?? '', 'expiry date for ' . $it['code']);
+                    Lots::check($prod, $exp, $it['code'], true, pdate('txn_date', today()));
+                    $d = round(to_num($r['add_qty']), 4);
+                    $lines[] = ['line_kind' => 'item', 'item_id' => $iid, 'qty' => $d, 'rate' => 0, 'value_change' => 0,
+                        'site_id' => $siteId, 'description' => $reason, 'class_id' => $headerClass, 'customer_id' => $customerId,
+                        'production_date' => $prod, 'expiry_date' => $exp];
+                    $qtyDiff += $d;
+                    $totalValue += abs($d * (float)$it['avg_cost']);
+                }
+                if ($mode === 'both' && isset($r['new_value']) && trim((string)$r['new_value']) !== '') {
+                    $valueDiff = r2(to_num($r['new_value']) - Stock::valueAfter($iid, $qtyDiff));
+                    if (abs($valueDiff) >= 0.005) {
+                        $lines[] = ['line_kind' => 'item', 'item_id' => $iid, 'qty' => 0, 'rate' => 0, 'value_change' => $valueDiff,
+                            'site_id' => $siteId, 'description' => $reason, 'class_id' => $headerClass, 'customer_id' => $customerId];
+                        $totalValue += abs($valueDiff);
+                    }
+                }
+                continue;
+            }
             if ($mode !== 'value' && isset($r['new_qty']) && trim((string)$r['new_qty']) !== '') {
                 $qtyDiff = to_num($r['new_qty']) - (float)$it['site_qty'];
             }
@@ -361,10 +474,18 @@ function adjust_post_lines(?array $edit, string $pageKey, string $mode, int $sit
             if (abs($qtyDiff) < 0.00001 && abs($valueDiff) < 0.005) {
                 continue;
             }
-            $lines[] = [
+            $line = [
                 'line_kind' => 'item', 'item_id' => $iid, 'qty' => $qtyDiff, 'rate' => 0, 'value_change' => $valueDiff,
                 'site_id' => $siteId, 'description' => $reason, 'class_id' => $headerClass, 'customer_id' => $customerId,
             ];
+            // v43: stock added to an item that keeps dates (it has none at the site yet) comes with its dates
+            if (Lots::itemTracked($iid) && $qtyDiff > 0.00001) {
+                $prod = Lots::date($r['production_date'] ?? '', 'production date for ' . $it['code']);
+                $exp = Lots::date($r['expiry_date'] ?? '', 'expiry date for ' . $it['code']);
+                Lots::check($prod, $exp, $it['code'], true, pdate('txn_date', today()));
+                $line += ['production_date' => $prod, 'expiry_date' => $exp];
+            }
+            $lines[] = $line;
             $totalValue += abs($qtyDiff * (float)$it['avg_cost']) + abs($valueDiff);
         }
         if (!$lines) {
@@ -467,6 +588,11 @@ echo memorized_loaded_note($memAdj);
             'avg' => $viewCosts ? round($avg, 4) : 0, 'total' => $totalQty, 'cat' => (int)$it['category_id'],
             'stock' => $stock[(int)$it['id']] ?? new stdClass(), 'units' => $units[(int)$it['id']] ?? [],
         ];
+        if (isset($lotTracked[(int)$it['id']])) {
+            // v43: the item keeps production / expiry dates: its date groups by site
+            $itemData[(int)$it['id']]['lot'] = 1;
+            $itemData[(int)$it['id']]['lots'] = $lotData[(int)$it['id']] ?? new stdClass();
+        }
     }
     $posted = (array)($_POST['lines'] ?? []);
     if (!$posted && $edit) {
@@ -474,11 +600,26 @@ echo memorized_loaded_note($memAdj);
         foreach ($editLines as $l) {
             $iid = (int)$l['item_id'];
             $row = ['item_id' => $iid];
+            // v43: the date group of the line: one the site still has without this adjustment, or new dates
+            $lotBase = null;
+            if (!empty($l['production_date']) || !empty($l['expiry_date'])) {
+                $key = Lots::key($l['production_date'] ?: null, $l['expiry_date'] ?: null);
+                $row['lot'] = '__new';
+                $row['production_date'] = $l['production_date'];
+                $row['expiry_date'] = $l['expiry_date'];
+                $lotBase = 0.0;
+                foreach ($lotData[$iid][(int)$edit['site_id']] ?? [] as $g) {
+                    if ($g['key'] === $key) {
+                        $row['lot'] = $key;
+                        $lotBase = (float)$g['qty'];
+                    }
+                }
+            }
             if (abs((float)$l['qty']) > 0.00001) {
                 $row['qty_diff'] = $fq($l['uom_id'] ? (float)$l['uom_qty'] : (float)$l['qty']);
                 // the quantity the site had after it: what it has without the adjustment, plus the difference
                 $factor = $l['uom_id'] && (float)$l['uom_factor'] > 0 ? (float)$l['uom_factor'] : 1.0;
-                $siteBase = (float)($stock[$iid][(int)$edit['site_id']] ?? 0.0);
+                $siteBase = $lotBase ?? (float)($stock[$iid][(int)$edit['site_id']] ?? 0.0);
                 $row['new_qty'] = $fq(($siteBase + (float)$l['qty']) / $factor);
                 if ($l['uom_id']) {
                     $row['uom_id'] = (int)$l['uom_id'];
@@ -504,11 +645,15 @@ echo memorized_loaded_note($memAdj);
         }
     }
     $classOn = Classes::ready();
-    $lineCell = function (string $k, array $r) use ($itemOpts, $classOn, $byId, $viewCosts): string {
+    $lotOn = (bool)$lotTracked;
+    $lineCell = function (string $k, array $r) use ($itemOpts, $classOn, $byId, $viewCosts, $lotOn): string {
         $iid = (int)($r['item_id'] ?? 0);
         $h = '<tr class="adj-line">'
             . '<td data-label="Item"><select class="form-select form-select-sm adj-item" name="lines[' . $k . '][item_id]" data-combo aria-label="Item">' . options($itemOpts, $iid ?: null, '') . '</select></td>'
             . '<td data-label="Description" class="small adj-desc">' . h($byId[$iid]['name'] ?? '') . '</td>'
+            . ($lotOn ? '<td data-label="Production / expiry date" class="adj-lotcell"><select class="form-select form-select-sm adj-lot" name="lines[' . $k . '][lot]" data-no-combo data-value="' . h($r['lot'] ?? '') . '" aria-label="Production and expiry date"></select>'
+                . '<div class="adj-lot-new"><input type="date" class="form-control form-control-sm" name="lines[' . $k . '][production_date]" value="' . h($r['production_date'] ?? '') . '" aria-label="Production date" title="Production date">'
+                . '<input type="date" class="form-control form-control-sm" name="lines[' . $k . '][expiry_date]" value="' . h($r['expiry_date'] ?? '') . '" aria-label="Expiry date" title="Expiry date"></div></td>' : '')
             . '<td data-label="Qty on hand" class="num adj-onhand"></td>'
             . '<td data-label="New quantity" class="adj-q"><input class="form-control form-control-sm text-end adj-newq" name="lines[' . $k . '][new_qty]" inputmode="decimal" value="' . h($r['new_qty'] ?? '') . '" aria-label="New quantity"></td>'
             . '<td data-label="Qty difference" class="adj-q"><input class="form-control form-control-sm text-end adj-diffq" name="lines[' . $k . '][qty_diff]" inputmode="decimal" value="' . h($r['qty_diff'] ?? '') . '" aria-label="Quantity difference"></td>'
@@ -551,7 +696,7 @@ echo memorized_loaded_note($memAdj);
   </div>
   <div class="card-body">
     <div class="table-responsive adj-lines-wrap"><table class="table table-sm align-middle mb-0 adj-lines" id="adjLines" data-items="<?= h(json_encode($itemData, JSON_UNESCAPED_UNICODE)) ?>">
-      <thead><tr><th class="adj-col-item">Item</th><th>Description</th><th class="num">Qty on hand</th><th class="num adj-q">New quantity</th><th class="num adj-q">Qty difference</th><th>U/M</th>
+      <thead><tr><th class="adj-col-item">Item</th><th>Description</th><?= $lotOn ? '<th class="adj-col-lot">Production / expiry date</th>' : '' ?><th class="num">Qty on hand</th><th class="num adj-q">New quantity</th><th class="num adj-q">Qty difference</th><th>U/M</th>
         <th class="num adj-v">Current value</th><th class="num adj-v">New value</th><?= $viewCosts ? '<th class="num" title="What the line changes the value of the stock by">Net adjustment</th>' : '' ?><?= $classOn ? '<th>Class</th>' : '' ?><th></th></tr></thead>
       <tbody>
       <?php foreach (array_values($posted) as $i => $r): ?><?= $lineCell((string)$i, (array)$r) ?><?php endforeach; ?>
@@ -624,6 +769,34 @@ echo memorized_loaded_note($memAdj);
   var fmt = function (v, d) { return (v < 0 ? '-' : '') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
   var qfmt = function (v) { return Math.abs(v - Math.round(v)) < 1e-9 ? fmt(v, 0) : fmt(v, 4).replace(/0+$/, '').replace(/\.$/, ''); };
   var onHand = function (it) { var s = it.stock || {}; return parseFloat(s[site()] || 0); };
+  // v43: a line with a production / expiry date group chosen counts that group's quantity; new dates start at 0
+  var lineOnHand = function (tr, it) {
+    var sel = tr.querySelector('.adj-lot');
+    if (!sel || !it.lot || !sel.value) { return onHand(it); }
+    if (sel.value === '__new') { return 0; }
+    var g = ((it.lots || {})[site()] || []).filter(function (x) { return x.key === sel.value; })[0];
+    return g ? parseFloat(g.qty) : 0;
+  };
+  var esc = function (v) { return String(v).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var fillLots = function (tr, keep) {
+    var sel = tr.querySelector('.adj-lot');
+    if (!sel) { return; }
+    var it = items[tr.querySelector('.adj-item').value];
+    var want = keep ? (sel.value || sel.dataset.value || '') : '';
+    var cell = sel.closest('td');
+    if (!it || !it.lot) { sel.innerHTML = ''; sel.disabled = true; cell.classList.add('lot-off'); cell.classList.remove('lot-new'); return; }
+    sel.disabled = false; cell.classList.remove('lot-off');
+    var html = '<option value="">All dates, oldest first</option>';
+    var found = want === '' || want === '__new';
+    ((it.lots || {})[site()] || []).forEach(function (g) {
+      if (g.key === want) { found = true; }
+      html += '<option value="' + esc(g.key) + '" data-status="' + g.status + '">' + esc(g.text || (g.label + ': ' + qfmt(parseFloat(g.qty)))) + '</option>';
+    });
+    html += '<option value="__new">New dates...</option>';
+    sel.innerHTML = html;
+    sel.value = found ? want : '';
+    cell.classList.toggle('lot-new', sel.value === '__new');
+  };
   var factorOf = function (tr) { var u = tr.querySelector('.adj-uom'); var o = u.options[u.selectedIndex]; return o ? parseFloat(o.dataset.factor || '1') : 1; };
 
   var fillUnits = function (tr, keep) {
@@ -652,7 +825,7 @@ echo memorized_loaded_note($memAdj);
     tr.querySelector('.adj-desc').textContent = it ? it.name : '';
     if (!it) { tr.querySelector('.adj-onhand').textContent = ''; tr.querySelector('.adj-curval').textContent = ''; tr.classList.remove('is-changed'); return; }
     var f = factorOf(tr) || 1;
-    var have = onHand(it) / f;
+    var have = lineOnHand(tr, it) / f;
     tr.querySelector('.adj-onhand').textContent = qfmt(have);
     tr.querySelector('.adj-curval').textContent = fmt(it.total * it.avg, 2);
     if (from === 'new') {
@@ -725,6 +898,7 @@ echo memorized_loaded_note($memAdj);
   var wire = function (tr) {
     if (window.AppCombo) { window.AppCombo.init(tr); }
     fillUnits(tr, true);
+    fillLots(tr, true);
     refresh(tr);
   };
   var seq = 0;
@@ -752,12 +926,25 @@ echo memorized_loaded_note($memAdj);
   tbody.addEventListener('change', function (e) {
     var tr = e.target.closest('tr.adj-line'); if (!tr) { return; }
     if (e.target.classList.contains('adj-item')) {
-      var dup = Array.prototype.filter.call(tbody.querySelectorAll('.adj-item'), function (s) { return s.value && s.value === e.target.value; }).length > 1;
-      tr.classList.toggle('is-dup', dup);
-      fillUnits(tr, false); refresh(tr);
+      fillUnits(tr, false); fillLots(tr, false); refresh(tr);
+      markDups();
     } else if (e.target.classList.contains('adj-uom')) { refresh(tr, tr.dataset.last || 'new'); }
+    else if (e.target.classList.contains('adj-lot')) {
+      e.target.closest('td').classList.toggle('lot-new', e.target.value === '__new');
+      refresh(tr, tr.dataset.last || 'new'); markDups();
+    }
     totals();
   });
+  // the same item twice is marked, unless the lines are for different production / expiry date groups
+  var markDups = function () {
+    var seen = {};
+    var key = function (tr) { var l = tr.querySelector('.adj-lot'); return tr.querySelector('.adj-item').value + '|' + (l && l.value !== '__new' ? l.value : (l && l.value === '__new' ? 'new' + Math.random() : '')); };
+    tbody.querySelectorAll('tr.adj-line').forEach(function (tr) {
+      var it = tr.querySelector('.adj-item').value;
+      if (!it) { tr.classList.remove('is-dup'); return; }
+      var k = key(tr); tr.classList.toggle('is-dup', !!seen[k]); seen[k] = true;
+    });
+  };
   tbody.addEventListener('input', function (e) {
     var tr = e.target.closest('tr.adj-line'); if (!tr) { return; }
     if (e.target.classList.contains('adj-newv')) { delete e.target.dataset.auto; }
@@ -787,7 +974,7 @@ echo memorized_loaded_note($memAdj);
     });
     totals();
   });
-  document.getElementById('adjSite').addEventListener('change', function () { form.dataset.site = site(); tbody.querySelectorAll('tr.adj-line').forEach(function (tr) { refresh(tr, tr.dataset.last || 'new'); }); totals(); findQty(); });
+  document.getElementById('adjSite').addEventListener('change', function () { form.dataset.site = site(); tbody.querySelectorAll('tr.adj-line').forEach(function (tr) { fillLots(tr, false); refresh(tr, tr.dataset.last || 'new'); }); totals(); findQty(); });
   document.getElementById('adjMode').addEventListener('change', showMode);
 
   // ---- Find & Select Items
@@ -879,7 +1066,8 @@ echo memorized_loaded_note($memAdj);
   <?= Classes::field(fv('class_id', $memRec), 'col-md-3') ?>
 </div></div>
 <div class="card mb-3 adj-batch-card"><div class="table-responsive" style="max-height:60vh"><table class="table table-sm table-hover mb-0 adj-batch" id="adjBatch">
-  <thead class="sticky-top bg-white"><tr><?php [$h1, $h2] = item_cols(); ?><th><?= h($h1) ?></th><th><?= h($h2) ?></th>
+  <?php $lotCol = $lotTracked && $mode !== 'value'; ?>
+  <thead class="sticky-top bg-white"><tr><?php [$h1, $h2] = item_cols(); ?><th><?= h($h1) ?></th><th><?= h($h2) ?></th><?= $lotCol ? '<th>Production / expiry date</th>' : '' ?>
     <?php if ($mode !== 'value'): ?><th class="num">Qty at site</th><th class="num">New qty</th><th class="num">Change</th><?php endif; ?>
     <?php if ($mode !== 'qty'): ?><th class="num">Total qty</th><th class="num">Current value</th><th class="num">New value</th><?php endif; ?>
     <?php if ($showNet): ?><th class="num" title="What the row changes the value of the stock by">Net adjustment</th><?php endif; ?>
@@ -887,9 +1075,43 @@ echo memorized_loaded_note($memAdj);
   <tbody>
   <?php foreach ($shown as $it):
       $post = $_POST['rows'][$it['id']] ?? ($memRows[(int)$it['id']] ?? []);
+      $iid = (int)$it['id'];
+      $groups = $lotCol && isset($lotTracked[$iid]) ? ($lotData[$iid][$siteId] ?? []) : [];
+      if ($groups):
+          // v43: an item that keeps dates: one row per production / expiry date group at the site, then a row for stock
+          // added with new dates; the value boxes are on its first row
+          [$c1, $c2] = item_vals($it['code'], $it['name']);
+          foreach ($groups as $gi => $g):
+              $gp = $post['lots'][$g['key']] ?? [];
   ?>
+    <tr class="adj-lot-row<?= $gi === 0 ? ' adj-lot-first' : '' ?><?= $focus === $iid ? ' table-warning' : '' ?>" data-cur="<?= h((string)$g['qty']) ?>" data-total="<?= h($it['total_qty']) ?>" data-avg="<?= h($viewCosts ? $it['avg_cost'] : 0) ?>">
+      <td><?= $gi === 0 ? h($c1) : '' ?></td><td class="small"><?= $gi === 0 ? h($c2) : '' ?></td>
+      <td class="small adj-lot-label lot-<?= h($g['status']) ?>"><?= h($g['label']) ?><?= $g['status'] === 'expired' ? ' <span class="lot-flag">expired</span>' : ($g['status'] === 'expiring' ? ' <span class="lot-flag">expires in ' . (int)$g['days'] . ' d</span>' : '') ?></td>
+      <td class="num"><?= qty($g['qty']) ?></td>
+      <td><input class="form-control form-control-sm text-end ms-auto adj-new" style="width:100px" name="rows[<?= $iid ?>][lots][<?= h($g['key']) ?>][new_qty]" value="<?= h($gp['new_qty'] ?? '') ?>" inputmode="decimal" aria-label="New quantity of <?= h($it['code'] . ', ' . $g['label']) ?>"></td>
+      <td class="num adj-diff"></td>
+      <?php if ($mode !== 'qty'): ?>
+        <?php if ($gi === 0): ?>
+        <td class="num"><?= qty($it['total_qty']) ?></td><td class="num"><?= money((float)$it['total_qty'] * (float)$it['avg_cost']) ?></td>
+        <td><input class="form-control form-control-sm text-end ms-auto adj-val" style="width:120px" name="rows[<?= $iid ?>][new_value]" value="<?= h($post['new_value'] ?? '') ?>" inputmode="decimal" aria-label="New value of <?= h($it['code']) ?>"></td>
+        <?php else: ?><td></td><td></td><td></td><?php endif; ?>
+      <?php endif; ?>
+      <?php if ($showNet): ?><td class="num adj-net"></td><?php endif; ?>
+    </tr>
+  <?php endforeach; ?>
+    <tr class="adj-lot-row adj-lot-add" data-cur="0" data-total="<?= h($it['total_qty']) ?>" data-avg="<?= h($viewCosts ? $it['avg_cost'] : 0) ?>">
+      <td></td><td class="small text-muted">Add stock with dates</td>
+      <td><div class="adj-lot-dates"><input type="date" class="form-control form-control-sm" name="rows[<?= $iid ?>][production_date]" value="<?= h($post['production_date'] ?? '') ?>" aria-label="Production date" title="Production date"><input type="date" class="form-control form-control-sm" name="rows[<?= $iid ?>][expiry_date]" value="<?= h($post['expiry_date'] ?? '') ?>" aria-label="Expiry date" title="Expiry date"></div></td>
+      <td class="num">0</td>
+      <td><input class="form-control form-control-sm text-end ms-auto adj-new" style="width:100px" name="rows[<?= $iid ?>][add_qty]" value="<?= h($post['add_qty'] ?? '') ?>" inputmode="decimal" placeholder="Qty" aria-label="Quantity of <?= h($it['code']) ?> added with these dates"></td>
+      <td class="num adj-diff"></td>
+      <?php if ($mode !== 'qty'): ?><td></td><td></td><td></td><?php endif; ?>
+      <?php if ($showNet): ?><td class="num adj-net"></td><?php endif; ?>
+    </tr>
+  <?php continue; endif; ?>
     <tr class="<?= $focus === (int)$it['id'] ? 'table-warning' : '' ?>" data-cur="<?= h($it['site_qty']) ?>" data-total="<?= h($it['total_qty']) ?>" data-avg="<?= h($viewCosts ? $it['avg_cost'] : 0) ?>">
       <?php [$c1, $c2] = item_vals($it['code'], $it['name']); ?><td><?= h($c1) ?></td><td class="small"><?= h($c2) ?></td>
+      <?php if ($lotCol): ?><td><?php if (isset($lotTracked[$iid])): ?><div class="adj-lot-dates" title="The dates of stock added"><input type="date" class="form-control form-control-sm" name="rows[<?= $iid ?>][production_date]" value="<?= h($post['production_date'] ?? '') ?>" aria-label="Production date" title="Production date"><input type="date" class="form-control form-control-sm" name="rows[<?= $iid ?>][expiry_date]" value="<?= h($post['expiry_date'] ?? '') ?>" aria-label="Expiry date" title="Expiry date"></div><?php endif; ?></td><?php endif; ?>
       <?php if ($mode !== 'value'): ?>
         <td class="num"><?= qty($it['site_qty']) ?></td>
         <td><input class="form-control form-control-sm text-end ms-auto adj-new" style="width:100px" name="rows[<?= (int)$it['id'] ?>][new_qty]" value="<?= h($post['new_qty'] ?? '') ?>" inputmode="decimal" aria-label="New quantity of <?= h($it['code']) ?>" <?= $focus === (int)$it['id'] ? 'autofocus' : '' ?>></td>

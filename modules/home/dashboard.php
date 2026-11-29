@@ -43,6 +43,15 @@ if (Access::page('inv.center') || Access::page('rpt.stock_status_item')) {
     $neg = (int)DB::value('SELECT COUNT(*) FROM item_site_stock WHERE qty_on_hand < 0');
     $kpis[] = ['Items at or below reorder point', (string)$low, "$neg negative stock record(s)", Access::page('rpt.stock_status_item') ? url('rpt.stock_status_item') : null, 'warning'];
 }
+// v43: stock expired or expiring within the warning days (date groups with stock on hand)
+if (Lots::on() && Access::page('rpt.expiring_items')) {
+    $limit = date('Y-m-d', strtotime($today . ' +' . Lots::warnDays() . ' days'));
+    $ex = DB::row("SELECT SUM(CASE WHEN x.e < :t THEN 1 ELSE 0 END) AS expired, SUM(CASE WHEN x.e >= :t2 THEN 1 ELSE 0 END) AS soon FROM (
+                     SELECT expiry_date AS e FROM inventory_movements WHERE expiry_date IS NOT NULL AND expiry_date <= :l
+                      GROUP BY item_id, site_id, production_date, expiry_date HAVING SUM(qty) >= 0.00005) x", ['t' => $today, 't2' => $today, 'l' => $limit]);
+    $kpis[] = ['Stock expiring within ' . Lots::warnDays() . ' days', (string)(int)($ex['soon'] ?? 0), (int)($ex['expired'] ?? 0) . ' expired date group(s) still on hand',
+        url('rpt.expiring_items'), 'danger'];
+}
 if (Access::special('view_bank_balances')) {
     $banks = DB::all("SELECT a.id, a.code, a.name, COALESCE(SUM(j.debit - j.credit),0) AS bal FROM accounts a
                        LEFT JOIN journal_lines j ON j.account_id = a.id WHERE a.account_type = 'Bank' AND a.is_active = 1

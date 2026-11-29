@@ -46,6 +46,42 @@ function grid_item_options(array $items, $selected): string
 }
 
 /**
+ * v43: the production and expiry date cells of a line.
+ *  'in'  = two date boxes (stock coming in); a line of an item that keeps no dates shows them switched off.
+ *  'out' = the date group to take the stock from, with the quantity at the site; "First in, first out" when none.
+ * $groups: the date groups of the line's item at its site (Lots::forItems), for the choice.
+ */
+function grid_lot_cells(array $l, callable $n, string $lotMode, bool $tracked, array $groups): string
+{
+    $prod = (string)($l['production_date'] ?? '');
+    $exp = (string)($l['expiry_date'] ?? '');
+    $off = $tracked ? '' : ' lot-off';
+    if ($lotMode === 'in') {
+        return '<td class="col-lot' . $off . '"><input type="date" class="form-control form-control-sm" data-f="production_date" name="' . $n('production_date') . '" value="' . h($prod) . '" aria-label="Production date"' . ($tracked ? '' : ' disabled') . '></td>'
+            . '<td class="col-lot' . $off . '"><input type="date" class="form-control form-control-sm" data-f="expiry_date" name="' . $n('expiry_date') . '" value="' . h($exp) . '" aria-label="Expiry date"' . ($tracked ? '' : ' disabled') . '></td>';
+    }
+    $cur = ($prod !== '' || $exp !== '') ? Lots::key($prod ?: null, $exp ?: null) : '';
+    $opts = '<option value="">First in, first out</option>';
+    $seen = false;
+    foreach ($groups as $g) {
+        $sel = $g['key'] === $cur;
+        $seen = $seen || $sel;
+        $opts .= '<option value="' . h($g['key']) . '"' . ($sel ? ' selected' : '') . ' data-status="' . h($g['status']) . '">' . h(lot_option_text($g)) . '</option>';
+    }
+    if ($cur !== '' && !$seen) {
+        // the group this line took, no longer in stock: still shown so the line keeps it
+        $opts .= '<option value="' . h($cur) . '" selected>' . h(Lots::label($prod ?: null, $exp ?: null)) . '</option>';
+    }
+    return '<td class="col-lotpick' . $off . '"><select class="form-select form-select-sm" data-f="lot" name="' . $n('lot') . '" aria-label="Production and expiry date"' . ($tracked ? '' : ' disabled') . '>' . $opts . '</select></td>';
+}
+
+/** "Exp. 12/01/2026 (prod. 10/01/2026): 24 on hand, expires in 9 days" */
+function lot_option_text(array $g): string
+{
+    return Lots::pickText($g);
+}
+
+/**
  * Item grid.
  * $opt: id, mode (sales|purchase), name (post key), show_disc, show_uom, show_site, show_job,
  *       show_fulfilled (label), show_closed, total_group
@@ -73,6 +109,33 @@ function item_grid(array $lines, array $opt): string
     $group = $opt['total_group'] ?? 'main';
     $priceUrl = $mode === 'sales' ? url('api.lookup', ['what' => 'price']) : '';
 
+    // v43: production and expiry dates: 'in' = typed (stock coming in), 'out' = a date group chosen (stock going out)
+    $lotMode = (!empty($opt['lots']) && Lots::on()) ? (string)$opt['lots'] : '';
+    $lotTracked = $lotMode !== '' ? Lots::trackedIds(array_keys($items)) : [];
+    if ($lotMode !== '' && !$lotTracked) {
+        $lotMode = '';
+    }
+    foreach ($lotTracked as $tid => $_) {
+        if (isset($items[$tid])) {
+            $items[$tid]['lot'] = 1;
+        }
+    }
+    // the date groups of the items already on the form, for the choice on each line (going out)
+    $lotGroups = [];
+    if ($lotMode === 'out') {
+        $bySite = [];
+        foreach ($lines as $l) {
+            if (!empty($l['item_id']) && isset($lotTracked[(int)$l['item_id']])) {
+                $bySite[(int)($l['site_id'] ?? 0) ?: (int)($opt['lot_site'] ?? 0)][] = (int)$l['item_id'];
+            }
+        }
+        foreach ($bySite as $sid => $ids) {
+            if ($sid) {
+                $lotGroups[$sid] = Lots::forItems($ids, $sid, $opt['lot_txn'] ?? null);
+            }
+        }
+    }
+
     // units of measure: only worth a column when an item on this form has more than one unit
     $units = ($opt['show_uom'] ?? true) ? Uom::unitsByItem(array_keys($items)) : [];
     $units = array_filter($units, fn($u) => count($u) > 1);
@@ -81,7 +144,7 @@ function item_grid(array $lines, array $opt): string
     // v37: "Add new item" (of the types this grid takes) and "Add new customer" in the boxes (QuickAdd)
     $addItem = ($opt['quick_add'] ?? true) ? QuickAdd::attr('item', $mode === 'purchase' ? QuickAdd::PURCHASE_TYPES : []) : '';
     $addJob = ($opt['quick_add'] ?? true) ? QuickAdd::attr('customer') : '';
-    $row = function (array $l, string $i) use ($name, $items, $taxOpts, $sites, $jobs, $opt, $mode, $units, $showUom, $addItem, $addJob) {
+    $row = function (array $l, string $i) use ($name, $items, $taxOpts, $sites, $jobs, $opt, $mode, $units, $showUom, $addItem, $addJob, $lotMode, $lotTracked, $lotGroups) {
         $n = fn($f) => h($name . '[' . $i . '][' . $f . ']');
         $isSub = !empty($l['item_id']) && ($items[(int)$l['item_id']]['type'] ?? '') === 'subtotal';
         $html = '<tr>';
@@ -118,6 +181,9 @@ function item_grid(array $lines, array $opt): string
         $html .= '<td class="col-num"><input class="form-control form-control-sm text-end" data-f="amount" name="' . $n('amount') . '" value="' . h(isset($l['amount']) ? number_format((float)$l['amount'], 2, '.', '') : '') . '"></td>';
         $html .= '<td class="col-num"><select class="form-select form-select-sm" data-f="tax_code_id" name="' . $n('tax_code_id') . '">' . options($taxOpts, $l['tax_code_id'] ?? '', '') . '</select>'
             . '<input type="hidden" data-f="tax_amount" value="' . h(number_format((float)($l['tax_amount'] ?? 0), 2, '.', '')) . '"></td>';
+        if ($lotMode !== '') {
+            $html .= grid_lot_cells($l, $n, $lotMode, isset($lotTracked[(int)($l['item_id'] ?? 0)]), $lotGroups[(int)($l['site_id'] ?? 0) ?: (int)($opt['lot_site'] ?? 0)][(int)($l['item_id'] ?? 0)] ?? []);
+        }
         if (!empty($opt['show_site'])) {
             $html .= '<td class="col-num"><select class="form-select form-select-sm" name="' . $n('site_id') . '">' . options($sites, $l['site_id'] ?? '', 'Default') . '</select></td>';
         }
@@ -139,6 +205,8 @@ function item_grid(array $lines, array $opt): string
     $head = '<th>Item</th><th>Description</th><th class="num">Qty</th>' . ($showUom ? '<th>U/M</th>' : '')
         . '<th class="num">' . ($mode === 'purchase' ? 'Cost' : 'Rate') . '</th>'
         . (!empty($opt['show_disc']) ? '<th class="num">Discount</th>' : '') . '<th class="num">Amount</th><th>Tax</th>'
+        . ($lotMode === 'in' ? '<th class="col-lot">Production date</th><th class="col-lot">Expiry date</th>' : '')
+        . ($lotMode === 'out' ? '<th class="col-lotpick">Production / expiry date</th>' : '')
         . (!empty($opt['show_site']) ? '<th>Site</th>' : '')
         . (!empty($opt['show_job']) ? '<th>Customer:Job</th><th>Billable</th>' : '')
         . (!empty($opt['show_fulfilled']) ? '<th class="num">' . h($opt['show_fulfilled']) . '</th>' : '')
@@ -155,10 +223,24 @@ function item_grid(array $lines, array $opt): string
         . ' data-total-group="' . h($group) . '" data-min-rows="' . (int)($opt['min_rows'] ?? 3) . '"'
         . ' data-items="' . h(json_encode($items)) . '" data-taxes="' . h(json_encode($taxes)) . '"'
         . ($showUom ? ' data-units="' . h(json_encode($units)) . '"' : '')
-        . ($priceUrl ? ' data-price-url="' . h($priceUrl) . '"' : '') . '>'
+        . ($priceUrl ? ' data-price-url="' . h($priceUrl) . '"' : '')
+        . ($lotMode !== '' ? ' data-lots="' . $lotMode . '" data-lots-url="' . h(url('api.lots')) . '"' . (!empty($opt['lot_txn']) ? ' data-lots-txn="' . (int)$opt['lot_txn'] . '"' : '')
+            . (!empty($opt['lot_site']) ? ' data-lots-site="' . (int)$opt['lot_site'] . '"' : '') : '') . '>'
         . '<thead><tr>' . $head . '</tr></thead><tbody>' . $body . '</tbody></table></div>'
         . '<template id="tpl-' . h($id) . '">' . $tpl . '</template>'
-        . grid_add_buttons($id);
+        . grid_add_buttons($id)
+        . ($lotMode !== '' ? lots_script_tag() : '');
+}
+
+/** v43: the script of the production / expiry date boxes, once per page */
+function lots_script_tag(): string
+{
+    static $done = false;
+    if ($done) {
+        return '';
+    }
+    $done = true;
+    return '<script src="' . h(asset('js/lots.js')) . '" defer></script>';
 }
 
 /**

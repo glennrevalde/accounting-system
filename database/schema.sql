@@ -496,6 +496,7 @@ CREATE TABLE items (
   preferred_vendor_id  INT UNSIGNED NULL,
   reorder_point        DECIMAL(15,4) NOT NULL DEFAULT 0,
   max_stock            DECIMAL(15,4) NOT NULL DEFAULT 0,
+  track_expiry TINYINT(1) NOT NULL DEFAULT 1,     -- v43: 0 = does not expire (no production / expiry dates)
   build_point          DECIMAL(15,4) NOT NULL DEFAULT 0,
   is_active            TINYINT(1)   NOT NULL DEFAULT 1,
   fb_pos               TINYINT(1)   NOT NULL DEFAULT 0,    -- v35: shown on the FB POS
@@ -706,6 +707,8 @@ CREATE TABLE transaction_lines (
   tax_code_id     INT UNSIGNED NULL,
   tax_amount      DECIMAL(15,2) NOT NULL DEFAULT 0,
   site_id         INT UNSIGNED NULL,
+  production_date DATE NULL,                      -- v43: production / expiry date group of the line
+  expiry_date DATE NULL,
   customer_id     INT UNSIGNED NULL,                      -- customer:job for billable costs / journal
   vendor_id       INT UNSIGNED NULL,
   is_billable     TINYINT(1)   NOT NULL DEFAULT 0,
@@ -905,6 +908,8 @@ CREATE TABLE inventory_movements (
   txn_date    DATE         NOT NULL,
   item_id     INT UNSIGNED NOT NULL,
   site_id     INT UNSIGNED NOT NULL,
+  production_date DATE NULL,                  -- v43: production / expiry date group
+  expiry_date DATE NULL,
   qty         DECIMAL(15,4) NOT NULL DEFAULT 0,
   unit_cost   DECIMAL(15,4) NOT NULL DEFAULT 0,
   total_cost  DECIMAL(15,2) NOT NULL DEFAULT 0,
@@ -913,6 +918,8 @@ CREATE TABLE inventory_movements (
   created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY ix_im_item_date (item_id, txn_date),
   KEY ix_im_txn (txn_id),
+  KEY ix_im_lot (item_id, site_id, expiry_date, production_date),
+  KEY ix_im_expiry (expiry_date),
   CONSTRAINT fk_im_txn  FOREIGN KEY (txn_id) REFERENCES transactions(id) ON DELETE CASCADE,
   CONSTRAINT fk_im_item FOREIGN KEY (item_id) REFERENCES items(id),
   CONSTRAINT fk_im_site FOREIGN KEY (site_id) REFERENCES sites(id)
