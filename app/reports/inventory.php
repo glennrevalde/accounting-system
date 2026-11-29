@@ -191,7 +191,7 @@ Report::define('inv_gl_variance', [
     'filters' => ['asof'],
     'extra_filters' => [
         'kind' => ['Show', fn() => ['person' => 'Needs a person to correct it (Rebuild Data cannot)', 'rebuild' => 'Put right by Rebuild Data',
-            'gl' => 'Posted to the inventory account, no stock moved', 'stock' => 'Stock moved, not in the inventory account',
+            'gl' => 'Ledger lines with no stock movement', 'stock' => 'Stock moved, not in the inventory account',
             'both' => 'Ledger and stock value differ'], 'Every transaction with a variance'],
     ],
     'checks' => ['hide_small' => 'Leave out rounding (under 1.00)'],

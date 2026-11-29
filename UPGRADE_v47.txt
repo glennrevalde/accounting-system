@@ -1,0 +1,45 @@
+G-SMaRT Accounting - version 47 (2027-03-11)
+=============================================
+
+This package holds only the files that were changed since version 46.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+There is no migration in this version.
+1. Back up the database.
+2. Open Utilities and click Rebuild Data once (see below). This restores the
+   stock movements of POS-008066 and POS-009834 and of any other transaction
+   that lost them. With several companies, do it in every company.
+
+Fix: "Posted to the inventory account, no stock moved" on POS sales
+-------------------------------------------------------------------
+The POS sales listed on Inventory GL Variance did move stock: their ledger
+lines are right, but their stock movement had been removed. A re-costing
+(started when a processing order is saved, edited or back-dated) deleted every
+stock movement from its date onwards and then posted again only the
+transactions it had read at its start. A POS sale saved at that same moment
+kept its ledger lines and lost its movement, so the ledger and the stock value
+no longer agreed, and Rebuild Data (which only posted again transactions that
+still had movements) could not bring it back.
+ - Re-costing and Rebuild Data now delete only the movements of the
+   transactions they post again, so a sale saved meanwhile is never touched.
+ - Rebuild Data now also finds posted transactions whose stock movement is
+   missing (ledger lines on the inventory account for a stocked item, no
+   movement) and posts them again, giving the movement back.
+ - Inventory GL Variance names this cause "Stock movement missing", Fixed by:
+   Rebuild Data. The other cause is now worded "Posted to the inventory
+   account without a stock movement" (lines on the inventory account that
+   carry no stocked item), and the Show filter reads "Ledger lines with no
+   stock movement".
+
+Files
+-----
+New:
+  UPGRADE_v47.txt
+Changed:
+  app/Recost.php, app/Maintenance.php, app/InvRecon.php   the fix
+  app/reports/inventory.php     Inventory GL Variance wording
+  views/manual/chapters/07-inventory.html, views/manual/search.json
+  README.md

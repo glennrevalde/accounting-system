@@ -203,6 +203,15 @@ final class Maintenance
                        FROM inventory_movements m JOIN transactions t ON t.id = m.txn_id
                       ORDER BY t.txn_date, m.txn_id'
                 );
+                // v47: and the transactions whose stock movement was lost: their ledger took a stocked item in or out of the
+                // inventory account, but they have no movement (InvRecon::lost). Posting them again gives them back their movement.
+                $have = array_flip(array_map(fn($t) => (int)$t['id'], $txns));
+                foreach (InvRecon::lost() as $t) {
+                    if (!isset($have[(int)$t['id']])) {
+                        $txns[] = $t;
+                        $summary['restored'] = ($summary['restored'] ?? 0) + 1;
+                    }
+                }
                 $ranks = Stock::dayRanks(array_column($txns, 'id'));
                 usort($txns, fn($a, $b) => [$a['txn_date'], $ranks[(int)$a['id']] ?? 1, (int)$a['id']] <=> [$b['txn_date'], $ranks[(int)$b['id']] ?? 1, (int)$b['id']]);
                 $before = [];
@@ -214,8 +223,12 @@ final class Maintenance
                 }
                 $itemIds = array_map('intval', DB::column('SELECT DISTINCT item_id FROM inventory_movements'));
 
-                // clear the perpetual records, then post again in date order
-                DB::run('DELETE FROM inventory_movements');
+                // clear the perpetual records, then post again in date order. v47: only the movements of the transactions
+                // about to be posted again, so a sale saved while the rebuild runs keeps its movement
+                foreach (array_chunk(array_map(fn($t) => (int)$t['id'], $txns), 500) as $chunk) {
+                    [$dIn, $dP] = DB::in('rbd', $chunk);
+                    DB::run("DELETE FROM inventory_movements WHERE txn_id IN $dIn", $dP);
+                }
                 DB::run('UPDATE item_site_stock SET qty_on_hand = 0');
                 DB::run("UPDATE items SET avg_cost = 0 WHERE item_type IN ('inventory','assembly')");
                 // re-posting history is not a new sale: the below-zero rule is for documents being saved now; and (v35) the

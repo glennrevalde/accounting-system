@@ -145,18 +145,24 @@ final class Recost
         $items = array_map('intval', DB::column('SELECT DISTINCT item_id FROM inventory_movements WHERE txn_date >= :d', ['d' => $date]));
 
         DB::tx(function () use ($txns, $items, $date) {
-            // back to where the items stood before the date
-            DB::run('DELETE FROM inventory_movements WHERE txn_date >= :d', ['d' => $date]);
+            // back to where the items stood before the date. v47: only the movements of the transactions about to be posted
+            // again are removed. Removing every movement from the date also removed those of a sale saved at the same
+            // moment (a POS counter still selling while a processing order was edited): that sale kept its ledger lines
+            // but lost its stock movement, and the inventory ledger no longer matched the stock.
+            foreach (array_chunk(array_map(fn($t) => (int)$t['id'], $txns), 500) as $chunk) {
+                [$in, $p] = DB::in('rcd', $chunk);
+                DB::run("DELETE FROM inventory_movements WHERE txn_id IN $in AND txn_date >= :d", $p + ['d' => $date]);
+            }
             Stock::resync($items);
             foreach ($items as $itemId) {
-                $b = DB::row('SELECT COALESCE(SUM(qty),0) AS q, COALESCE(SUM(total_cost),0) AS v FROM inventory_movements WHERE item_id = :i', ['i' => $itemId]);
+                $b = DB::row('SELECT COALESCE(SUM(qty),0) AS q, COALESCE(SUM(total_cost),0) AS v FROM inventory_movements WHERE item_id = :i AND txn_date < :d', ['i' => $itemId, 'd' => $date]);
                 $q = (float)$b['q'];
                 $v = (float)$b['v'];
                 if ($q > 0.000001 && $v > 0.004) {
                     $avg = $v / $q;
                 } else {
                     // nothing to divide: the last average the item had before the date, else what it has now
-                    $last = DB::value('SELECT avg_after FROM inventory_movements WHERE item_id = :i ORDER BY txn_date DESC, id DESC LIMIT 1', ['i' => $itemId]);
+                    $last = DB::value('SELECT avg_after FROM inventory_movements WHERE item_id = :i AND txn_date < :d ORDER BY txn_date DESC, id DESC LIMIT 1', ['i' => $itemId, 'd' => $date]);
                     $avg = $last !== null && $last !== false ? (float)$last : null;
                 }
                 if ($avg !== null) {

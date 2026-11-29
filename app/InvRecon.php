@@ -19,7 +19,8 @@ final class InvRecon
         'ob'       => ['Opening balance to the inventory account', false],
         'acct'     => ['Account line to the inventory account, no item', false],
         'nonstock' => ['Item that is not stocked, posted to the inventory account', false],
-        'gl_other' => ['Posted to the inventory account, no stock moved', false],
+        'gl_other' => ['Posted to the inventory account without a stock movement', false],
+        'lost'     => ['Stock movement missing', true],
         'moved'    => ['Stock value posted to another account', true],
         'nogl'     => ['Stock moved, nothing in the inventory account', true],
         'diff'     => ['Ledger amount differs from the stock value', true],
@@ -34,6 +35,7 @@ final class InvRecon
         'acct'     => 'Goods bought on the Expenses tab do not reach the stock: enter them on the Items tab, or post the line to an expense account.',
         'nonstock' => 'A service, non-inventory part or other charge whose account on the Item List is the inventory account. Change that account to an expense or cost account, then run Utilities: Rebuild Data: it posts these transactions again.',
         'gl_other' => 'Open the transaction and post its inventory account line to the right account.',
+        'lost'     => 'The transaction took a stocked item in or out (its ledger lines show it), but its stock movement is missing: it was removed while the costs were being worked out again at the same moment (fixed in version 47). Utilities: Rebuild Data posts it again and gives it back its movement.',
         'moved'    => 'The item\'s inventory asset account was changed after the transaction was posted. Utilities: Rebuild Data posts it again to the item\'s present account.',
         'nogl'     => 'Utilities: Rebuild Data posts the transaction again.',
         'diff'     => 'Utilities: Rebuild Data posts the item lines again at the stock value.',
@@ -140,6 +142,9 @@ final class InvRecon
                 $cause = 'gone';
             } elseif (abs($gn) >= 0.005) {
                 $cause = 'nonstock';
+            } elseif ($kind === 'gl' && abs($gs) >= 0.005 && abs($ga) < 0.005 && (int)($t['is_voided'] ?? 0) === 0) {
+                // v47: lines of stocked items in the inventory account, and no movement at all: the movement was lost
+                $cause = 'lost';
             } elseif (abs($ga) >= 0.005 && in_array($type, ['journal', 'opening_balance'], true)) {
                 $cause = $type === 'journal' ? 'je' : 'ob';
             } elseif (abs($ga) >= 0.005 && abs(r2($gs - $st)) < 0.005) {
@@ -181,6 +186,20 @@ final class InvRecon
             "SELECT DISTINCT j.txn_id FROM journal_lines j JOIN transactions t ON t.id = j.txn_id JOIN items i ON i.id = j.item_id
               WHERE j.account_id IN $in AND i.item_type NOT IN ('inventory','assembly')
                 AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.txn_id = j.txn_id)", $p));
+    }
+
+    /**
+     * v47: posted transactions whose ledger moved a stocked item in or out of the inventory account but that have no
+     * stock movement (removed by a re-costing that ran while they were being saved). [['id', 'txn_date', 'txn_no', 'txn_type'], ...]
+     */
+    public static function lost(): array
+    {
+        [$in, $p] = DB::in('irl', self::accounts() ?: [0]);
+        return DB::all(
+            "SELECT DISTINCT t.id, t.txn_date, t.txn_no, t.txn_type FROM journal_lines j JOIN transactions t ON t.id = j.txn_id
+               JOIN items i ON i.id = j.item_id AND i.item_type IN ('inventory','assembly')
+              WHERE j.account_id IN $in AND t.is_voided = 0
+                AND NOT EXISTS (SELECT 1 FROM inventory_movements m WHERE m.txn_id = t.id)", $p);
     }
 
     /** One line for Verify Data: what the variance is made of */
