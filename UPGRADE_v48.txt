@@ -1,0 +1,71 @@
+G-SMaRT Accounting - version 48 (2027-03-18)
+=============================================
+
+This package holds only the files that were changed since version 47.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+There is no migration in this version and nothing in the database changes.
+Press Ctrl+F5 once in the browser (the style sheet and app.js changed).
+
+Several categories in a report
+------------------------------
+The Category filter of the reports is now a list of tick boxes:
+ - Click the Category box, tick two or more categories (Find a category
+   narrows the list; Enter ticks the only one left; "Tick all shown" ticks
+   every category the list shows) and click Apply.
+ - Nothing ticked is every category (the box says All); Clear unticks them.
+ - The box shows the names chosen ("Chicken Products, Pork Products", or
+   "3 categories"), and the line under the report title names them all.
+ - Memorize, Print, Save as PDF, Export to spreadsheet and the drill-downs
+   (Inventory Movement Summary to its transactions) keep the categories.
+ - An address or memorized report saved with one category still works.
+This applies to every report with an item Category filter: all the inventory
+reports (Quantity on Hand by Site, Inventory Valuation Summary, Inventory
+Valuation Summary by Site, Inventory Valuation Detail, Average Cost Changes,
+Inventory Stock Status by Item / by Vendor / by Site, Physical Inventory
+Worksheet, Pending Builds, Pending Builds by Site, Negative Inventory Listing,
+No. of Days Inventory Has No Movement, Customized Inventory Report, Expiring
+and Expired Items, Stock by Production and Expiry Date, Inventory Movement
+Summary Report, Inventory Movement Detailed Report, Inventory Movement
+Transactions, Sales Report Through Inventory Movement, Ending Inventory - POS
+Cashier, Co-product & By-product Cost Allocation, Processing Yield Analysis),
+and the sales, income and POS reports that have a Category filter. The asset
+category filter of the fixed asset reports stays one choice.
+
+Group by category
+-----------------
+Every inventory report listed above has a "Group by category" tick box:
+ - The items are listed under a heading for each category, alphabetically,
+   with "(No category)" last, and a total for each category of the columns
+   the report totals. A report without a total row (Physical Inventory
+   Worksheet, Inventory Stock Status) gets the headings only.
+ - A report with a heading for each item (Inventory Valuation Detail, Stock by
+   Production and Expiry Date, Inventory Movement Transactions, Average Cost
+   Changes, Co-product & By-product Cost Allocation) keeps each item's lines
+   and subtotal together.
+ - A report grouped by something else (Valuation Summary by Site, Stock Status by
+   Vendor, Pending Builds by Site, Processing Yield Analysis) gets the categories inside
+   each of its groups, above the group's own total.
+ - The order inside a category follows Sort by or the column clicked; Modify
+   Report > Summary rows shows one line per category.
+ - Works with Print, Save as PDF, Export, Memorize and scheduled e-mails; the
+   POS roll slip of Ending Inventory - POS Cashier prints the category names.
+
+Files
+-----
+New:
+  assets/manual/img/rpt_filters__categories.jpg,
+  rpt_physical_worksheet__by_category.jpg,
+  rpt_inv_valuation_site__by_category.jpg        User's Manual pictures
+  UPGRADE_v48.txt
+Changed:
+  app/Report.php                the Category tick boxes and Group by category
+  app/reports/inventory.php, app/reports/movement.php,
+  app/reports/processing.php, app/reports/pos.php
+  assets/css/app.css, assets/js/app.js
+  views/manual/chapters/02-home-and-reports.html,
+  views/manual/chapters/07-inventory.html, views/manual/search.json
+  README.md

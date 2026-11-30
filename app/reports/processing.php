@@ -134,6 +134,7 @@ Report::define('processing_register', [
 
 Report::define('coproduct_costs', [
     'filters' => ['range', 'item', 'site', 'category', 'item_type'],
+    'by_category' => true,
     'default_dates' => 'this_year',
     'sortable' => false,
     'extra_filters' => [
@@ -176,7 +177,7 @@ Report::define('coproduct_costs', [
                     $flush();
                     $group = $l['code'];
                     $sub = ['qty' => 0.0, 'cost' => 0.0];
-                    $rows[] = ['item' => $l['code'] . ' - ' . $l['name'], '_class' => 'group-row'];
+                    $rows[] = ['item' => $l['code'] . ' - ' . $l['name'], '_class' => 'group-row', '_ref' => ['item' => (int)$l['item_id']]];
                 }
                 $o = $byId[(int)$l['txn_id']];
                 $cost = (float)$l['amount'];
@@ -219,6 +220,7 @@ Report::define('coproduct_costs', [
 
 Report::define('process_yield', [
     'filters' => ['range', 'item', 'site', 'category', 'item_type'],
+    'by_category' => true,
     'default_dates' => 'this_year',
     'sortable' => false,
     'extra_filters' => [

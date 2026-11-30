@@ -761,7 +761,7 @@
 <tr>
 <td><strong>Category</strong></td>
 <td>items: inventory, sales by item, POS sales by item and category, processing</td>
-<td>The items of one category of the <a href="manual.php?c=inventory#pg-inv-categories">Category List</a>.</td>
+<td>The items of one or more categories of the <a href="manual.php?c=inventory#pg-inv-categories">Category List</a> (see <a href="#s-several-categories">Several categories</a>).</td>
 </tr>
 <tr>
 <td><strong>Item type</strong></td>
@@ -786,6 +786,22 @@
 </tbody>
 </table></div>
 <p>The filters work together: <strong>Category</strong> Accessories with <strong>Preferred supplier</strong> TechDistributors Inc. keeps the accessories bought from that supplier. The totals, subtotals and percentages are those of what is shown. The line under the report's title names every filter chosen, for example "As of 10/04/2026, Makati Store, Category Accessories", so a printout says what it covers. A report narrowed by customer type leaves out its agreement with the ledger (the ledger is the total of every customer).</p>
+<h4 id="s-several-categories">Several categories<a class="man-hash" href="#s-several-categories" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>The <strong>Category</strong> filter is a list of tick boxes, so a report can cover two or more categories at once, for example Chicken Products and Pork Products on one count sheet.</p>
+<ol>
+<li>Click the <strong>Category</strong> box. The categories are listed in alphabetical order, with a box to find one.</li>
+<li>Tick each category the report is for. Typing in <strong>Find a category</strong> narrows the list; Enter ticks the only category left. <strong>Tick all shown</strong> ticks every category the list shows (all those with "chicken" in the name, for example).</li>
+<li>Click <strong>Apply</strong>. The box shows the categories chosen ("Chicken Products, Pork Products", or "3 categories" for more), and the line under the report's title names them all.</li>
+</ol>
+<p>Nothing ticked is every category (the box says <strong>All</strong>); <strong>Clear</strong> unticks them all. A memorized report, a printout, a PDF and a spreadsheet export keep the categories chosen.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_filters__categories.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_filters__categories.jpg" alt="The Category filter with two categories ticked" width="1094" height="440" loading="lazy" decoding="async"></a><figcaption>The Category filter with two categories ticked</figcaption></figure><h4 id="s-group-by-category">Group by category<a class="man-hash" href="#s-group-by-category" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>The inventory reports have a <strong>Group by category</strong> tick box. Ticked, the report lists its items under a heading for each category, in alphabetical order (items with no category last, under "(No category)"), and adds a total for each category of the columns the report totals (quantities and amounts; a report with no total row, such as the Physical Inventory Worksheet, gets the headings only). The line under the title says "Grouped by category".</p>
+<ul>
+<li>A report of items (Quantity on Hand by Site, Inventory Valuation Summary, Physical Inventory Worksheet, the movement reports and so on): the items are grouped.</li>
+<li>A report with a heading for each item (Inventory Valuation Detail, Stock by Production and Expiry Date, Inventory Movement Transactions, Average Cost Changes): each item keeps its lines and subtotal, and the items are grouped.</li>
+<li>A report grouped by something else (by site, by preferred supplier, by formula): the categories are grouped inside each of its groups, above the group's own total.</li>
+</ul>
+<p>Within a category the items keep the report's order, or the one chosen with <strong>Sort by</strong> or a column heading. It works with the Category filter: with two categories ticked, the report has those two headings. In Modify Report, <strong>Summary</strong> rows then show one line per category with its total.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_qoh_by_site__filtered.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_qoh_by_site__filtered.jpg" alt="Quantity on Hand by Site for one site and one category, with the filters Site, Category, Item type and Preferred supplier" width="1094" height="769" loading="lazy" decoding="async"></a><figcaption>Quantity on Hand by Site for one site and one category, with the filters Site, Category, Item type and Preferred supplier</figcaption></figure>
 <h3 id="s-sorting">Sorting<a class="man-hash" href="#s-sorting" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>On most reports the column headings are links. Click a heading to sort by it; a small triangle shows the order (up for ascending, down for descending). Click the same heading again to reverse the order. Reports divided into groups with subtotals, such as the financial statements, and a few others whose order matters (the check register and the audit reports, for example) keep their own order, and their headings are plain text.</p>

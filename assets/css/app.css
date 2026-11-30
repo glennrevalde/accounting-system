@@ -2563,3 +2563,44 @@ tr.gv-stock-row td:first-child { box-shadow: inset 3px 0 0 #e0a030; }
   .gv-todo { box-shadow: none; background: none; }
   tr.gv-gl-row td:first-child, tr.gv-stock-row td:first-child { box-shadow: none; }
 }
+
+/* =====================================================================
+   v48: several categories on the inventory reports, and Group by category
+   ===================================================================== */
+.rpt-multi { position: relative; }
+.rpt-multi-btn { min-width: 210px; max-width: 280px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background-color: #fff; }
+.rpt-multi-text { display: block; overflow: hidden; text-overflow: ellipsis; }
+.rpt-multi-text.is-all { color: #6c757d; }
+.rpt-multi-menu {
+  width: 290px; border: 1px solid #c5ccd6; border-radius: 10px; overflow: hidden;
+  box-shadow: 0 2px 4px rgba(15, 23, 42, .08), 0 18px 36px -14px rgba(15, 23, 42, .38);
+}
+.rpt-multi-find { position: relative; padding: .5rem .5rem .4rem; border-bottom: 1px solid var(--line-soft); background: var(--surface-2); }
+.rpt-multi-find i { position: absolute; left: 1.05rem; top: 50%; transform: translateY(-50%); color: #8a94a1; font-size: .8rem; pointer-events: none; }
+.rpt-multi-find input { padding-left: 1.75rem; }
+.rpt-multi-list { max-height: 280px; overflow-y: auto; padding: .3rem; font-size: .88rem; }
+.rpt-multi-opt { display: flex; align-items: center; gap: .55rem; padding: .34rem .5rem; border-radius: 7px; cursor: pointer; margin: 0; line-height: 1.3; }
+.rpt-multi-opt:hover { background: #f1f5fb; }
+.rpt-multi-opt .form-check-input { margin: 0; flex: 0 0 auto; }
+.rpt-multi-opt:has(input:checked) { background: var(--blue-tint); color: #0a3d91; font-weight: 600; }
+.rpt-multi-none { padding: .45rem .55rem; color: #7a8591; font-size: .86rem; }
+.rpt-multi-foot { display: flex; align-items: center; gap: .25rem; padding: .45rem .5rem; border-top: 1px solid var(--line-soft); background: linear-gradient(180deg, #f9fafc, #f1f4f8); }
+.rpt-multi-foot .btn-link { text-decoration: none; font-size: .8rem; white-space: nowrap; }
+
+/* the category headings and subtotals of Group by category */
+.report-table tr.cat-row td { background: linear-gradient(180deg, #e4ecf8, #dbe5f3); color: #0f2a52; font-weight: 700; border-top: 1px solid #c3d0e3; box-shadow: inset 3px 0 0 var(--blue); }
+.report-table tr.cat-row.indent-1 td { background: #eef3fa; font-weight: 650; box-shadow: inset 3px 0 0 #8fb3ec; }
+.report-table tr.cat-row.indent-1 td:first-child { padding-left: 1.1rem; }
+.report-table tr.cat-total td { background: #f4f7fb; border-top: 1px solid #8fa3bf; color: #0f2a52; }
+.report-table tr.cat-total.indent-1 td:first-child { padding-left: 1.1rem; }
+.rpt-doc.rt-plain-groups .report-table tr.cat-row td { background: none; box-shadow: none; }
+
+@media (max-width: 575.98px) {
+  .rpt-multi-btn { min-width: 0; max-width: none; width: 100%; }
+  .rpt-multi-menu { width: 100%; }
+  .rpt-multi-list { max-height: 50vh; font-size: .95rem; }
+  .rpt-multi-opt { padding: .5rem .55rem; }
+}
+@media print {
+  .report-table tr.cat-row td { box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

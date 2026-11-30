@@ -12,7 +12,7 @@ function pos_tender_type(string $t): string
 function pos_line_opt(array $f): array
 {
     return ['pos_only' => true, 'terminal_id' => $f['terminal_id'], 'site_id' => $f['site_id'], 'created_by' => $f['user_id'] ?? null,
-        'item_id' => $f['item_id'] ?? null, 'category_id' => $f['category_id'] ?? null, 'item_type' => $f['item_type'] ?? '', 'pref_vendor_id' => $f['pref_vendor_id'] ?? null];
+        'item_id' => $f['item_id'] ?? null, 'category_id' => $f['category_id'] ?? null, 'category_ids' => $f['category_ids'] ?? [], 'item_type' => $f['item_type'] ?? '', 'pref_vendor_id' => $f['pref_vendor_id'] ?? null];
 }
 
 function pos_group(array $f, callable $keyFn, string $label, ?callable $refFn = null): array

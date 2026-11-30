@@ -56,6 +56,7 @@ function inv_position(string $asof, ?int $siteId = null): array
 
 Report::define('qoh_by_site', [
     'filters' => array_merge(['asof', 'site', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     // leave out the items with nothing on hand at the sites shown (v29)
     'checks' => ['exclude_zero' => 'Exclude zero qty'],
     'run' => function (array $f): array {
@@ -108,6 +109,7 @@ Report::define('qoh_by_site', [
 
 Report::define('inv_valuation_summary', [
     'filters' => array_merge(['asof', 'site', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'filter_labels' => ['site' => 'Inventory site'],
     'run' => function (array $f): array {
         $siteId = $f['site_id'] ? (int)$f['site_id'] : null;
@@ -147,7 +149,7 @@ Report::define('inv_valuation_summary', [
                 'item' => $i['code'], 'desc' => $i['name'] . ((int)$i['is_active'] === 1 ? '' : ' (inactive)'), 'qty' => $p['qty'],
                 'avg' => $avg, 'value' => r2($p['value']),
                 'pct' => $totVal ? round($p['value'] / $totVal * 100, 1) : 0, 'price' => (float)$i['sales_price'], 'retail' => r2($retail),
-                'pct_retail' => $totRetail ? round($retail / $totRetail * 100, 1) : 0,
+                'pct_retail' => $totRetail ? round($retail / $totRetail * 100, 1) : 0, '_ref' => ['item' => (int)$i['id']],
                 '_links' => ['item' => Report::link('rpt.inv_valuation_detail', ['item_id' => $i['id'], 'from' => '2000-01-01', 'to' => $f['asof'], 'dates' => 'custom', 'site_id' => $siteId])],
             ];
         }
@@ -253,6 +255,7 @@ Report::define('inv_gl_variance', [
 
 Report::define('inv_valuation_site', [
     'filters' => array_merge(['asof', 'site', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'sortable' => false,
     'run' => function (array $f): array {
         $all = inv_position($f['asof']);
@@ -289,6 +292,7 @@ Report::define('inv_valuation_site', [
 
 Report::define('inv_valuation_detail', [
     'filters' => array_merge(['range', 'item', 'site'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'default_dates' => 'this_month',
     'sortable' => false,
     'run' => function (array $f): array {
@@ -313,7 +317,7 @@ Report::define('inv_valuation_detail', [
             usort($moves, fn($a, $b) => [$a['txn_date'], $rk[(int)$a['txn_id']] ?? 1, (int)$a['txn_id'], (int)$a['id']] <=> [$b['txn_date'], $rk[(int)$b['txn_id']] ?? 1, (int)$b['txn_id'], (int)$b['id']]);
             $q = (float)$open['q'];
             $v = (float)$open['v'];
-            $rows[] = ['type' => $i['code'] . ' - ' . $i['name'], '_class' => 'group-row'];
+            $rows[] = ['type' => $i['code'] . ' - ' . $i['name'], '_class' => 'group-row', '_ref' => ['item' => (int)$i['id']]];
             $rows[] = ['type' => 'Opening', 'onhand' => $q, 'avg' => abs($q) > 0.00001 ? round($v / $q, 4) : '', 'assetval' => r2($v)];
             foreach ($moves as $m) {
                 $q += (float)$m['qty'];
@@ -347,6 +351,7 @@ Report::define('inv_valuation_detail', [
  */
 Report::define('avg_cost_changes', [
     'filters' => array_merge(['range', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'default_dates' => 'this_month',
     'sortable' => false,
     'extra_filters' => [
@@ -421,7 +426,7 @@ Report::define('avg_cost_changes', [
                 ];
             }
             if ($out) {
-                $rows[] = ['type' => $i['code'] . ' - ' . $i['name'], '_class' => 'group-row'];
+                $rows[] = ['type' => $i['code'] . ' - ' . $i['name'], '_class' => 'group-row', '_ref' => ['item' => (int)$i['id']]];
                 array_push($rows, ...$out);
                 $rows[] = ['type' => 'Average now ' . $i['code'], 'avg_after' => (float)$i['avg_cost'], '_class' => 'subtotal-row'];
                 $count += count($out);
@@ -473,6 +478,7 @@ function stock_status_row(array $i, ?int $siteId, string $from, string $to): arr
         'item' => $i['code'], 'desc' => $i['name'], 'vendor' => $i['vendor'], 'reorder' => $point ?: '', 'onhand' => $onHand, 'onso' => $so, 'avail' => $avail,
         'order' => $order ? ($i['item_type'] === 'assembly' ? 'Build' : 'Reorder') : '', 'suggest' => $order ? max(0, (float)$i['max_stock'] - $avail - $po) ?: '' : '',
         'onpo' => $po, 'next' => $next, 'perweek' => round($sold / $weeks, 2),
+        '_ref' => ['item' => (int)$i['id']],
         '_links' => ['item' => Report::link('inv.center', ['id' => $i['id']])],
         '_class' => $order ? 'table-warning' : '',
     ];
@@ -488,6 +494,7 @@ function stock_status_cols(): array
 
 Report::define('stock_status_item', [
     'filters' => array_merge(['range', 'site', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'default_dates' => 'this_quarter',
     'run' => function (array $f): array {
         $rows = array_map(fn($i) => stock_status_row($i, $f['site_id'] ?: null, $f['from'], $f['to']), inv_items($f['item_id'], $f));
@@ -499,6 +506,7 @@ Report::define('stock_status_item', [
 
 Report::define('stock_status_vendor', [
     'filters' => ['range', 'vendor', 'site', 'category', 'item_type'],
+    'by_category' => true,
     'default_dates' => 'this_quarter',
     'sortable' => false,
     'run' => function (array $f): array {
@@ -524,12 +532,13 @@ Report::define('stock_status_vendor', [
 
 Report::define('stock_status_site', [
     'filters' => array_merge(['range', 'site', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'default_dates' => 'this_quarter',
     'sortable' => false,
     'run' => function (array $f): array {
         $rows = [];
         foreach (inv_items($f['item_id'], $f) as $i) {
-            $rows[] = ['item' => $i['code'] . ' - ' . $i['name'], '_class' => 'group-row'];
+            $rows[] = ['item' => $i['code'] . ' - ' . $i['name'], '_class' => 'group-row', '_ref' => ['item' => (int)$i['id']]];
             foreach (inv_sites($f['site_id']) as $sid => $sn) {
                 $r = stock_status_row($i, (int)$sid, $f['from'], $f['to']);
                 if (abs($r['onhand']) < 0.00001 && abs($r['onso']) < 0.00001 && abs($r['onpo']) < 0.00001) {
@@ -553,6 +562,7 @@ Report::define('stock_status_site', [
 
 Report::define('physical_worksheet', [
     'filters' => array_merge(['asof', 'site'], INV_ITEM_FILTERS, ['blind']),
+    'by_category' => true,
     // v33: items with no quantity on hand (at the site, as of the date) can be left off the sheet
     'checks' => ['exclude_zero' => 'Exclude zero qty'],
     'run' => function (array $f): array {
@@ -589,7 +599,7 @@ Report::define('physical_worksheet', [
 
 function pending_build_rows(?int $siteId, bool $bySite, array $f = []): array
 {
-    $sql = "SELECT t.*, t.id AS txn_id, s.name AS site, l.qty, i.code, i.name AS item_name FROM transactions t
+    $sql = "SELECT t.*, t.id AS txn_id, s.name AS site, l.qty, l.item_id AS build_item_id, i.code, i.name AS item_name FROM transactions t
               JOIN transaction_lines l ON l.txn_id = t.id AND l.line_kind = 'item' JOIN items i ON i.id = l.item_id
               LEFT JOIN sites s ON s.id = t.site_id
              WHERE t.txn_type = 'build_assembly' AND t.is_pending = 1 AND t.is_voided = 0";
@@ -621,7 +631,7 @@ function pending_build_rows(?int $siteId, bool $bySite, array $f = []): array
             }
         }
         $rows[] = ['date' => $d['txn_date'], 'num' => $d['txn_no'], 'item' => $d['code'] . ' - ' . $d['item_name'], 'site' => $d['site'], 'qty' => (float)$d['qty'],
-            'short' => $short ? implode(', ', $short) : 'Ready to build', 'memo' => $d['memo'], '_links' => ['num' => Report::txnLink($d)]];
+            'short' => $short ? implode(', ', $short) : 'Ready to build', 'memo' => $d['memo'], '_links' => ['num' => Report::txnLink($d)], '_ref' => ['item' => (int)$d['build_item_id']]];
     }
     return $rows;
 }
@@ -630,16 +640,19 @@ $pbCols = [['key' => 'date', 'label' => 'Date', 'type' => 'date'], ['key' => 'nu
     ['key' => 'qty', 'label' => 'Qty to build', 'type' => 'qty'], ['key' => 'short', 'label' => 'Missing components'], ['key' => 'memo', 'label' => 'Memo']];
 Report::define('pending_builds', [
     'filters' => ['site', 'item', 'category'],
+    'by_category' => true,
     'run' => fn(array $f) => ['columns' => $pbCols, 'rows' => pending_build_rows($f['site_id'], false, $f), 'notes' => 'Builds saved as pending because components were short.'],
 ]);
 Report::define('pending_builds_site', [
     'filters' => ['site', 'item', 'category'],
+    'by_category' => true,
     'sortable' => false,
     'run' => fn(array $f) => ['grouped' => true, 'columns' => $pbCols, 'rows' => pending_build_rows($f['site_id'], true, $f)],
 ]);
 
 Report::define('negative_inventory', [
     'filters' => array_merge(['asof', 'site', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'run' => function (array $f): array {
         $asof = $f['asof'];
         $past = $asof < today();
@@ -669,7 +682,7 @@ Report::define('negative_inventory', [
                 ['i' => $r['item_id'], 's' => $r['site_id'], 'd' => $past ? $asof : '9999-12-31']);
             $rows[] = ['item' => $r['code'], 'desc' => $r['name'], 'site' => $r['site'], 'qty' => (float)$r['qty_on_hand'],
                 'last' => $last ? Txn::label($last['txn_type']) . ' ' . $last['txn_no'] . ' (' . fdate($last['txn_date']) . ')' : '',
-                '_links' => ['last' => $last ? Report::txnLink($last) : null, 'item' => Report::link('inv.center', ['id' => $r['item_id']])]];
+                '_links' => ['last' => $last ? Report::txnLink($last) : null, 'item' => Report::link('inv.center', ['id' => $r['item_id']])], '_ref' => ['item' => (int)$r['item_id']]];
         }
         return [
             'columns' => [['key' => 'item', 'label' => 'Item'], ['key' => 'desc', 'label' => 'Description'], ['key' => 'site', 'label' => 'Site'], ['key' => 'qty', 'label' => 'On hand', 'type' => 'qty'],
@@ -684,6 +697,7 @@ Report::define('negative_inventory', [
 
 Report::define('inv_no_movement', [
     'filters' => ['asof', 'site', 'item', 'category', 'item_type', 'pref_vendor'],
+    'by_category' => true,
     'filter_labels' => ['site' => 'Inventory site'],
     'extra_filters' => [
         'min_days' => ['Not sold for at least', fn() => ['30' => '30 days', '60' => '60 days', '90' => '90 days', '180' => '180 days', '365' => '1 year'], 'Any number of days'],
@@ -818,6 +832,7 @@ const INV_CUSTOM_COLUMNS = [
 
 Report::define('inv_custom', [
     'filters' => array_merge(['range', 'site', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'filter_labels' => ['site' => 'Inventory site'],
     'default_dates' => 'this_month',
     'column_picker' => true,
@@ -1011,6 +1026,7 @@ function inv_lot_rows(array $f, bool $withShort = false): array
 
 Report::define('expiring_items', [
     'filters' => array_merge(['asof', 'site', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'filter_labels' => ['site' => 'Inventory site'],
     'extra_filters' => [
         'within' => ['Expiring within', fn() => ['0' => 'Expired only', '7' => '7 days', '15' => '15 days', '30' => '30 days', '60' => '60 days', '90' => '90 days', '180' => '180 days'], 'The warning period'],
@@ -1070,6 +1086,7 @@ Report::define('expiring_items', [
 
 Report::define('stock_by_lot', [
     'filters' => array_merge(['asof', 'site', 'item'], INV_ITEM_FILTERS),
+    'by_category' => true,
     'filter_labels' => ['site' => 'Inventory site'],
     'extra_filters' => [
         'state' => ['Show', fn() => ['dated' => 'Stock with dates only', 'expired' => 'Expired only', 'expiring' => 'Expiring soon only', 'ok' => 'Not expiring soon only', 'nodates' => 'Stock with no dates only', 'short' => 'Below zero only'], 'All date groups'],
@@ -1102,7 +1119,7 @@ Report::define('stock_by_lot', [
                 $flush();
                 $cur = (int)$i['id'];
                 $sub = ['code' => $i['code'], 'qty' => 0.0, 'value' => 0.0, 'n' => 0];
-                $rows[] = ['item' => $i['code'] . ' - ' . $i['name'], '_class' => 'group-row', '_links' => ['item' => Report::link('inv.center', ['id' => $i['id']])]];
+                $rows[] = ['item' => $i['code'] . ' - ' . $i['name'], '_class' => 'group-row', '_links' => ['item' => Report::link('inv.center', ['id' => $i['id']])], '_ref' => ['item' => (int)$i['id']]];
             }
             $value = r2($g['qty'] * $g['unit']);
             $days = Lots::daysLeft($g['exp'], $asof);

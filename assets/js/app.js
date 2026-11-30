@@ -1357,3 +1357,55 @@
     total();
   });
 })();
+
+// v48: the Category filter of the reports: several categories ticked in a list that can be searched
+(function () {
+  document.querySelectorAll('[data-rpt-multi]').forEach((box) => {
+    const text = box.querySelector('.rpt-multi-text');
+    const find = box.querySelector('.rpt-multi-find input');
+    const opts = Array.from(box.querySelectorAll('.rpt-multi-opt'));
+    const none = box.querySelector('.rpt-multi-none[hidden], .rpt-multi-list > .rpt-multi-none:last-child');
+    const all = box.dataset.all || 'All';
+    const many = box.dataset.many || 'chosen';
+    const paint = () => {
+      const names = opts.filter((o) => o.querySelector('input').checked).map((o) => o.querySelector('span').textContent);
+      text.textContent = !names.length ? all : (names.length <= 2 ? names.join(', ') : names.length + ' ' + many);
+      text.classList.toggle('is-all', !names.length);
+      text.parentElement.title = names.join(', ');
+    };
+    const filter = () => {
+      const q = (find ? find.value : '').trim().toLowerCase();
+      let shown = 0;
+      opts.forEach((o) => {
+        const hit = q === '' || o.textContent.toLowerCase().includes(q);
+        o.hidden = !hit;
+        if (hit) shown++;
+      });
+      if (none && opts.length) none.hidden = shown > 0;
+    };
+    opts.forEach((o) => o.querySelector('input').addEventListener('change', paint));
+    if (find) {
+      find.addEventListener('input', filter);
+      // Enter in the find box ticks the only category left, or applies the choice
+      find.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const left = opts.filter((o) => !o.hidden);
+        if (left.length === 1 && find.value.trim() !== '') {
+          const cb = left[0].querySelector('input');
+          cb.checked = !cb.checked;
+          paint();
+          find.select();
+        } else if (box.closest('form')) {
+          box.closest('form').requestSubmit ? box.closest('form').requestSubmit() : box.closest('form').submit();
+        }
+      });
+    }
+    const clear = box.querySelector('[data-multi-clear]');
+    if (clear) clear.addEventListener('click', () => { opts.forEach((o) => { o.querySelector('input').checked = false; }); paint(); });
+    const shown = box.querySelector('[data-multi-shown]');
+    if (shown) shown.addEventListener('click', () => { opts.forEach((o) => { if (!o.hidden) o.querySelector('input').checked = true; }); paint(); });
+    box.addEventListener('shown.bs.dropdown', () => { if (find && window.matchMedia('(min-width: 576px)').matches) find.focus(); });
+    box.addEventListener('hidden.bs.dropdown', () => { if (find && find.value !== '') { find.value = ''; filter(); } });
+  });
+})();

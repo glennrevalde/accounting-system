@@ -58,10 +58,16 @@ final class Report
             $f['from'] = gdate('from', $df);
             $f['to'] = gdate('to', $dt);
         }
-        foreach (['customer_id', 'vendor_id', 'item_id', 'site_id', 'rep_id', 'account_id', 'terminal_id', 'user_id', 'rec_id', 'asset_id', 'category_id', 'class_id',
+        foreach (['customer_id', 'vendor_id', 'item_id', 'site_id', 'rep_id', 'account_id', 'terminal_id', 'user_id', 'rec_id', 'asset_id', 'class_id',
                   'pref_vendor_id', 'customer_type_id'] as $k) {
             $f[$k] = gint($k);
         }
+        // v48: one or more categories (category_id[]=2&category_id[]=5; a single category_id=2 as before).
+        // category_id keeps the one category chosen (null for none or several), for the reports that use it as it is
+        $f['category_ids'] = self::idList($_GET['category_id'] ?? null);
+        $f['category_id'] = count($f['category_ids']) === 1 ? $f['category_ids'][0] : null;
+        // v48: Group by category (the inventory reports that offer it: 'by_category' => true)
+        $f['by_category'] = !empty($def['by_category']) && g('by_category') === '1' ? '1' : '';
         $f['item_type'] = isset(Importer::ITEM_TYPES[(string)g('item_type')]) ? (string)g('item_type') : '';
         if (!Classes::ready()) {
             $f['class_id'] = null;
@@ -220,9 +226,11 @@ final class Report
     {
         $w = [];
         $p = [];
-        if (!empty($f['category_id'])) {
-            $w[] = 'category_id = :rc';
-            $p['rc'] = (int)$f['category_id'];
+        $cats = self::categoryIds($f);
+        if ($cats) {
+            [$cin, $cp] = DB::in('rc', $cats);
+            $w[] = "category_id IN $cin";
+            $p += $cp;
         }
         if (!empty($f['item_type'])) {
             $w[] = 'item_type = :rt';
@@ -237,6 +245,43 @@ final class Report
         }
         $key = 'i' . json_encode($p);
         return self::$idCache[$key] ??= array_map('intval', DB::column('SELECT id FROM items WHERE ' . implode(' AND ', $w), $p));
+    }
+
+    /** Whole numbers above zero from an address value: an array (x[]=1&x[]=2), a list (1,2) or one number */
+    public static function idList($v): array
+    {
+        if (is_string($v) || is_int($v)) {
+            $v = explode(',', (string)$v);
+        }
+        if (!is_array($v)) {
+            return [];
+        }
+        $out = [];
+        foreach ($v as $x) {
+            if ((is_string($x) || is_int($x)) && (int)$x > 0) {
+                $out[(int)$x] = (int)$x;
+            }
+        }
+        return array_values($out);
+    }
+
+    /** v48: the item categories chosen on a report (one or more), [] for all */
+    public static function categoryIds(array $f): array
+    {
+        if (!empty($f['category_ids']) && is_array($f['category_ids'])) {
+            return array_values(array_filter(array_map('intval', $f['category_ids']), fn($x) => $x > 0));
+        }
+        return !empty($f['category_id']) ? [(int)$f['category_id']] : [];
+    }
+
+    /** v48: the names of the categories chosen, in alphabetical order */
+    public static function categoryNames(array $ids): array
+    {
+        if (!$ids) {
+            return [];
+        }
+        [$in, $p] = DB::in('cn', $ids);
+        return DB::column("SELECT name FROM item_categories WHERE id IN $in ORDER BY name", $p);
     }
 
     /** The customers (with their jobs) the customer filters let through, or null when none is set */
@@ -456,11 +501,15 @@ final class Report
         if (!$def) {
             return [[], []];
         }
-        [$rows, $cols, $allCols, $data] = self::prepare($def, self::filters($def));
+        $f = self::filters($def);
+        [$rows, $cols, $allCols, $data] = self::prepare($def, $f);
         $pageKey = (string)($_GET['p'] ?? '');
         $lay = $pageKey !== '' ? ReportLayout::current($pageKey) : ['options' => ReportLayout::defaults(), 'order' => [], 'hidden' => [], 'labels' => [], 'hidden_explicit' => false, 'layout' => null];
         [, $visible] = self::visibleColumns($allCols, $lay);
         $rows = ReportFields::fill($rows, $visible);
+        if (($f['by_category'] ?? '') === '1') {
+            $rows = self::byCategory($rows, $visible, $data);
+        }
         $out = [];
         foreach (array_merge($rows, !empty($data['totals']) ? [$data['totals']] : []) as $r) {
             $out[] = array_map(fn($c) => self::rawValue($r[$c['key']] ?? '', $c), $visible);
@@ -496,6 +545,10 @@ final class Report
             $rows = self::sortRows($rows, $sort, g('dir') === 'desc' ? -1 : 1, !empty($data['grouped']));
             // the heading says so on the reports that offer Sort by
             self::$sortedBy = $sortBy[$sort] ?? null;
+        }
+        // v48: Group by category: the rows under a heading for each item category, with its subtotal
+        if (($f['by_category'] ?? '') === '1') {
+            $rows = self::byCategory($rows, $visible, $data);
         }
         // the rows that print: zeros, detail or summary, subtotals, words to look for, rows taken out
         [$rows, $rowInfo] = ReportLayout::rows($rows, $cols, $opt);
@@ -922,8 +975,8 @@ final class Report
             $parts[] = 'Class ' . Classes::name($f['class_id']);
         }
         $want = $def['filters'] ?? [];
-        if (!empty($f['category_id']) && in_array('category', $want, true)) {
-            $parts[] = 'Category ' . DB::value('SELECT name FROM item_categories WHERE id = :id', ['id' => $f['category_id']]);
+        if (in_array('category', $want, true) && ($names = self::categoryNames(self::categoryIds($f)))) {
+            $parts[] = (count($names) === 1 ? 'Category ' : 'Categories ') . implode(', ', $names);
         }
         if (!empty($f['item_type']) && in_array('item_type', $want, true)) {
             $parts[] = Importer::ITEM_TYPES[$f['item_type']] ?? $f['item_type'];
@@ -950,6 +1003,9 @@ final class Report
             if (($f[$k] ?? '') === '1') {
                 $parts[] = $label;
             }
+        }
+        if (($f['by_category'] ?? '') === '1') {
+            $parts[] = 'Grouped by category';
         }
         if (self::$sortedBy !== null) {
             $parts[] = 'Sorted by ' . self::$sortedBy . (g('dir') === 'desc' ? ', decreasing' : ', increasing');
@@ -1017,6 +1073,11 @@ final class Report
         foreach ($selects as $name => [$field, $label, $opts]) {
             // a report can call a filter in its own words ('filter_labels' => ['site' => 'Inventory site'])
             $label = $def['filter_labels'][$name] ?? $label;
+            if ($name === 'category' && in_array($name, $want, true)) {
+                // v48: one or more categories, ticked in a list that can be searched
+                echo self::categoryPicker($label, $opts(), self::categoryIds($f));
+                continue;
+            }
             if (in_array($name, $want, true)) {
                 echo '<div class="col-auto"><label class="form-label">' . h($label) . '</label><select class="form-select form-select-sm" name="' . h($field) . '" style="max-width:240px">'
                     . options($opts(), $f[$field] ?? '', 'All') . '</select></div>';
@@ -1031,6 +1092,10 @@ final class Report
             $submit = !empty($spec[4]) ? ' onchange="this.form.submit()"' : '';
             echo '<div class="col-auto"><label class="form-label">' . h($label) . '</label><select class="form-select form-select-sm" name="' . h($k) . '" style="max-width:' . (!empty($spec[4]) ? '300' : '240') . 'px"' . (count($choices) <= 8 ? ' data-no-combo' : '') . $submit . '>'
                 . options($choices, $f[$k] ?? '', $blank) . '</select></div>';
+        }
+        if (!empty($def['by_category'])) {
+            echo '<div class="col-auto"><label class="form-check rpt-check mb-1"><input class="form-check-input" type="checkbox" name="by_category" value="1" ' . checked(($f['by_category'] ?? '') === '1')
+                . ' onchange="this.form.submit()"> <span class="form-check-label">Group by category</span></label></div>';
         }
         foreach ($def['checks'] ?? [] as $k => $label) {
             echo '<div class="col-auto"><label class="form-check rpt-check mb-1"><input class="form-check-input" type="checkbox" name="' . h($k) . '" value="1" ' . checked(($f[$k] ?? '') === '1')
@@ -1171,6 +1236,174 @@ final class Report
             return null;
         }
         return Access::page(Txn::page($type)) ? url(Txn::page($type), ['a' => 'view', 'id' => $id]) : null;
+    }
+
+    /**
+     * v48: the Category filter: a drop-down of tick boxes (category_id[]), with a box to find a category,
+     * "All categories" to clear the ticks and Apply. Nothing ticked is every category.
+     */
+    private static function categoryPicker(string $label, array $choices, array $chosen): string
+    {
+        $names = [];
+        foreach ($choices as $id => $name) {
+            if (in_array((int)$id, $chosen, true)) {
+                $names[] = (string)$name;
+            }
+        }
+        $text = !$names ? 'All' : (count($names) <= 2 ? implode(', ', $names) : count($names) . ' categories');
+        $html = '<div class="col-12 col-sm-auto"><label class="form-label" id="rptCatLbl">' . h($label) . '</label>'
+            . '<div class="dropdown rpt-multi" data-rpt-multi data-all="All" data-many="categories">'
+            . '<button class="form-select form-select-sm text-start rpt-multi-btn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-labelledby="rptCatLbl">'
+            . '<span class="rpt-multi-text' . (!$names ? ' is-all' : '') . '">' . h($text) . '</span></button>'
+            . '<div class="dropdown-menu rpt-multi-menu p-0">'
+            . '<div class="rpt-multi-find"><i class="bi bi-search"></i><input type="search" class="form-control form-control-sm" placeholder="Find a category" aria-label="Find a category" autocomplete="off"></div>'
+            . '<div class="rpt-multi-list">';
+        foreach ($choices as $id => $name) {
+            $html .= '<label class="rpt-multi-opt"><input class="form-check-input" type="checkbox" name="category_id[]" value="' . (int)$id . '"' . (in_array((int)$id, $chosen, true) ? ' checked' : '') . '>'
+                . '<span>' . h((string)$name) . '</span></label>';
+        }
+        if (!$choices) {
+            $html .= '<div class="rpt-multi-none">No categories yet.</div>';
+        }
+        return $html . '<div class="rpt-multi-none" hidden>No category matches.</div></div>'
+            . '<div class="rpt-multi-foot"><button type="button" class="btn btn-sm btn-link px-1" data-multi-clear title="Untick every category (the report then shows all of them)">Clear</button>'
+            . '<button type="button" class="btn btn-sm btn-link px-1" data-multi-shown title="Tick every category the find box shows">Tick all shown</button>'
+            . '<button type="submit" class="btn btn-sm btn-primary ms-auto">Apply</button></div>'
+            . '</div></div></div>';
+    }
+
+    /**
+     * v48: Group by category. Every row that belongs to an item says so ('_ref' => ['item' => id]); the rows are put
+     * under a heading for each item category (alphabetical, "(No category)" last) with a subtotal of the columns the
+     * report totals. The order within a category is the report's (or the one chosen in Sort by).
+     *  - a report of item rows (one or more rows each): the items are grouped;
+     *  - a report grouped by item (a heading row for each item, its lines, its subtotal): the item blocks are grouped;
+     *  - a report grouped by something else (site, supplier, formula): the items inside each group are grouped.
+     */
+    public static function byCategory(array $rows, array $cols, array $data): array
+    {
+        if (!$rows || !$cols) {
+            return $rows;
+        }
+        $has = fn(array $r, string $c) => str_contains(' ' . ($r['_class'] ?? '') . ' ', ' ' . $c . ' ');
+        $itemOf = fn(array $r) => (int)($r['_ref']['item'] ?? 0);
+        // the categories of the items
+        $ids = [];
+        foreach ($rows as $r) {
+            if ($itemOf($r) > 0) {
+                $ids[$itemOf($r)] = true;
+            }
+        }
+        $cat = [];
+        foreach (array_chunk(array_keys($ids), 500) as $chunk) {
+            [$in, $p] = DB::in('bc', $chunk);
+            foreach (DB::all("SELECT i.id, c.name FROM items i LEFT JOIN item_categories c ON c.id = i.category_id WHERE i.id IN $in", $p) as $x) {
+                $cat[(int)$x['id']] = trim((string)$x['name']);
+            }
+        }
+        $none = '(No category)';
+        $catOf = fn(int $item) => $item > 0 && ($cat[$item] ?? '') !== '' ? $cat[$item] : $none;
+        // the columns added up: the ones the report totals (no percentages)
+        $sum = [];
+        foreach ($cols as $c) {
+            $v = $data['totals'][$c['key']] ?? null;
+            if (in_array($c['type'] ?? 'text', ['money', 'qty', 'int'], true) && is_numeric($v)) {
+                $sum[] = $c['key'];
+            }
+        }
+        $first = $cols[0]['key'];
+        // units: [rows, item, figure rows]
+        $group = function (array $units, string $extra) use ($catOf, $none, $sum, $first): array {
+            $by = [];
+            foreach ($units as $u) {
+                $by[$catOf($u['item'])][] = $u;
+            }
+            uksort($by, fn($a, $b) => [$a === $none, mb_strtolower($a)] <=> [$b === $none, mb_strtolower($b)]);
+            $out = [];
+            foreach ($by as $name => $list) {
+                $out[] = [$first => $name, '_class' => trim('group-row cat-row ' . $extra), '_cat' => $name];
+                $tot = array_fill_keys($sum, 0.0);
+                foreach ($list as $u) {
+                    foreach ($u['rows'] as $r) {
+                        $out[] = $r;
+                    }
+                    foreach ($u['fig'] as $r) {
+                        foreach ($sum as $k) {
+                            if (is_numeric($r[$k] ?? null)) {
+                                $tot[$k] += (float)$r[$k];
+                            }
+                        }
+                    }
+                }
+                if ($sum) {
+                    $sub = [$first => 'Total ' . $name, '_class' => trim('subtotal-row cat-total ' . $extra), '_cat' => $name];
+                    foreach ($tot as $k => $v) {
+                        $sub[$k] = round($v, 4);
+                    }
+                    $out[] = $sub;
+                }
+            }
+            return $out;
+        };
+        // rows that belong to no item go with the item before them (the lots of an item, the lines of an order)
+        $units = function (array $list) use ($itemOf, $has): array {
+            $out = [];
+            foreach ($list as $r) {
+                if ($itemOf($r) > 0 || !$out) {
+                    $out[] = ['rows' => [$r], 'item' => $itemOf($r)];
+                } else {
+                    $out[count($out) - 1]['rows'][] = $r;
+                }
+            }
+            foreach ($out as &$u) {
+                // the figure of a unit: its subtotal when it has one, else its first row
+                $subs = array_values(array_filter($u['rows'], fn($r) => $has($r, 'subtotal-row')));
+                $u['fig'] = $subs ?: [$u['rows'][0]];
+            }
+            unset($u);
+            return $out;
+        };
+        // cut the report at its heading rows
+        $sections = [];
+        foreach ($rows as $r) {
+            if ($has($r, 'group-row') || !$sections) {
+                $sections[] = [$r];
+            } else {
+                $sections[count($sections) - 1][] = $r;
+            }
+        }
+        $grouped = array_filter($sections, fn($s) => $has($s[0], 'group-row'));
+        if (!$grouped) {
+            return $group($units($rows), '');
+        }
+        $out = [];
+        $byItem = [];
+        foreach ($sections as $sec) {
+            $head = $sec[0];
+            if (!$has($head, 'group-row')) {
+                // rows before the first heading
+                array_push($out, ...$sec);
+                continue;
+            }
+            if ($itemOf($head) > 0) {
+                // a heading for an item: the whole block moves together, its figure is its subtotal (or its lines)
+                $subs = array_values(array_filter($sec, fn($r) => $has($r, 'subtotal-row')));
+                $byItem[] = ['rows' => $sec, 'item' => $itemOf($head), 'fig' => $subs ?: array_slice($sec, 1)];
+                continue;
+            }
+            // a heading for something else: group the items inside it, the subtotal of the group stays at its foot
+            $tail = [];
+            while (count($sec) > 1 && $has(end($sec), 'subtotal-row') && $itemOf(end($sec)) === 0) {
+                array_unshift($tail, array_pop($sec));
+            }
+            $inner = array_slice($sec, 1);
+            $out[] = $head;
+            if ($inner) {
+                array_push($out, ...$group($units($inner), 'indent-1'));
+            }
+            array_push($out, ...$tail);
+        }
+        return $byItem ? array_merge($out, $group($byItem, '')) : $out;
     }
 
     public static function group(string $label, int $span = 0): array

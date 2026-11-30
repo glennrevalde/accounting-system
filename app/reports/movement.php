@@ -219,7 +219,7 @@ function inv_move_link(array $f, ?int $itemId, string $move, ?int $cashier = nul
     return Report::link('rpt.inv_movement_txns', array_filter([
         'dates' => 'custom', 'from' => $from, 'from_time' => $fromTime, 'to' => $to, 'to_time' => $toTime, 'move' => $move, 'item_id' => $itemId,
         'site_id' => $f['site_id'] ?? null, 'sites' => empty($f['site_id']) && !empty($f['site_ids']) ? implode(',', (array)$f['site_ids']) : null,
-        'class_id' => $f['class_id'] ?? null, 'category_id' => $f['category_id'] ?? null,
+        'class_id' => $f['class_id'] ?? null, 'category_id' => count(Report::categoryIds($f)) > 1 ? Report::categoryIds($f) : ($f['category_id'] ?? null),
         'cashier_id' => $cashier,
     ], fn($v) => $v !== null && $v !== '' && $v !== 0));
 }
@@ -377,6 +377,7 @@ function inv_move_cashier_filters(): array
 
 Report::define('inv_movement_summary', [
     'filters' => ['range', 'site', 'class', 'item', 'category'],
+    'by_category' => true,
     'default_dates' => 'this_month',
     'times' => true,
     'extra_filters' => inv_move_cashier_filters(),
@@ -419,6 +420,7 @@ Report::define('inv_movement_summary', [
 
 Report::define('inv_movement_detail', [
     'filters' => ['range', 'site', 'class', 'item', 'category'],
+    'by_category' => true,
     'default_dates' => 'this_month',
     'times' => true,
     'extra_filters' => inv_move_cashier_filters(),
@@ -474,6 +476,7 @@ Report::define('inv_movement_detail', [
 
 Report::define('sales_inv_movement', [
     'filters' => ['range', 'site', 'class', 'item', 'category'],
+    'by_category' => true,
     'default_dates' => 'this_month',
     'times' => true,
     'extra_filters' => inv_move_cashier_filters(),
@@ -568,6 +571,7 @@ Report::define('sales_inv_movement', [
 
 Report::define('inv_movement_txns', [
     'filters' => ['range', 'site', 'class', 'item', 'category'],
+    'by_category' => true,
     'default_dates' => 'this_month',
     'sortable' => false,
     'times' => true,
@@ -637,7 +641,7 @@ Report::define('inv_movement_txns', [
                 $cur = $m['code'];
                 $sub = 0.0;
                 $subCost = 0.0;
-                $rows[] = ['type' => $m['code'] . ' - ' . $m['item_name'], '_class' => 'group-row'];
+                $rows[] = ['type' => $m['code'] . ' - ' . $m['item_name'], '_class' => 'group-row', '_ref' => ['item' => (int)$m['item_id']]];
             }
             [$label, $dir] = INV_MOVE_KINDS[$m['kind']];
             $rows[] = [
@@ -682,6 +686,7 @@ function pos_endinv_only(): ?int
 
 Report::define('pos_ending_inventory', [
     'filters' => ['range', 'item', 'site', 'class', 'category'],
+    'by_category' => true,
     'default_dates' => 'today',
     'times' => true,
     'sortable' => false,
@@ -719,8 +724,14 @@ Report::define('pos_ending_inventory', [
         if (!empty($f['class_id'])) {
             $parts[] = 'Class ' . Classes::name($f['class_id']);
         }
+        if ($names = Report::categoryNames(Report::categoryIds($f))) {
+            $parts[] = (count($names) === 1 ? 'Category ' : 'Categories ') . implode(', ', $names);
+        }
         if (($f['exclude_zero'] ?? '') === '1') {
             $parts[] = 'Zero balances left out';
+        }
+        if (($f['by_category'] ?? '') === '1') {
+            $parts[] = 'Grouped by category';
         }
         return implode('. ', $parts);
     },
@@ -813,6 +824,11 @@ function pos_endinv_slip(array $f, array $rows, array $visible, array $data, arr
     $list = [];
     $total = 0.0;
     foreach ($rows as $r) {
+        // v48: grouped by category, each category's name comes before its items
+        if (isset($r['_cat']) && str_contains((string)($r['_class'] ?? ''), 'cat-row')) {
+            $list[] = [mb_strtoupper((string)$r['_cat']), ''];
+            continue;
+        }
         if (($r['_class'] ?? '') !== '') {
             continue;
         }
