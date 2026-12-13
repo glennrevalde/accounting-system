@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 final class Schema
 {
-    private const FLAG = 'schema_ok_2027_03_04';
+    private const FLAG = 'schema_ok_2027_03_25';
 
     /**
      * file => one cheap probe.
@@ -137,6 +137,9 @@ final class Schema
         // v45: the report Inventory GL Variance
         'database/migrations/2027_03_04_inventory_gl_variance.sql' =>
             ['SELECT COUNT(*) FROM pages WHERE page_key = \'rpt.inv_gl_variance\'', 1],
+        // v49: the page Financial Statement Line Titles
+        'database/migrations/2027_03_25_fs_line_titles.sql' =>
+            ['SELECT COUNT(*) FROM pages WHERE page_key = \'coa.fs_titles\'', 1],
     ];
 
     private static ?array $pending = null;

@@ -3387,4 +3387,19 @@ SELECT src.role_id, dst.id, 1, 0, 0, 0, src.can_print, 0
  WHERE src.allowed = 1;
 
 
+-- v49: the page Financial Statement Line Titles (migration 2027_03_25)
+SET @ft_mod  = (SELECT module_id FROM pages WHERE page_key = 'coa.default_accounts' LIMIT 1);
+SET @ft_sort = (SELECT COALESCE(MAX(sort_order), 150) + 1 FROM pages WHERE page_key IN ('coa.default_accounts', 'coa.lists'));
+
+INSERT IGNORE INTO pages (page_key, module_id, name, page_type, menu_group, sort_order, show_in_menu) VALUES
+  ('coa.fs_titles', @ft_mod, 'Financial Statement Line Titles', 'setup', 'Setup', @ft_sort, 1);
+
+INSERT IGNORE INTO role_page_access (role_id, page_id, allowed, can_create, can_edit, can_delete, can_print, can_approve)
+SELECT src.role_id, dst.id, 1, 0, src.can_edit, 0, src.can_print, 0
+  FROM role_page_access src
+  JOIN pages sp  ON sp.id = src.page_id AND sp.page_key = 'coa.default_accounts'
+  JOIN pages dst ON dst.page_key = 'coa.fs_titles'
+ WHERE src.allowed = 1;
+
+
 SET FOREIGN_KEY_CHECKS = 1;

@@ -636,6 +636,10 @@ final class Report
             }
             $actions .= '</ul></div> ';
         }
+        // v49: a financial statement opens the page where its line titles are renamed
+        if (!$print && !empty($def['line_titles']) && ($tl = FsTitles::link((string)$def['line_titles']))) {
+            $actions .= '<a class="btn btn-sm btn-outline-secondary" href="' . h($tl) . '" title="Rename the headings, totals and result lines of this statement"><i class="bi bi-input-cursor-text"></i> Line titles</a> ';
+        }
         if (Access::page('home.memorized')) {
             $actions .= '<button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#memModal"><i class="bi bi-bookmark-plus"></i> Memorize</button>';
         }

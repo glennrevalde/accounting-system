@@ -280,6 +280,7 @@ function cmp_three_years(array $f): array
 
 foreach (['month' => 'year_to_date', 'quarter' => 'year_to_date', 'year' => 'custom'] as $cmpMode => $cmpDates) {
     Report::define('cmp_is_' . $cmpMode, [
+        'line_titles' => 'is',
         'filters' => ['range', 'class'],
         'default_dates' => $cmpDates,
         'sortable' => false,
@@ -292,6 +293,7 @@ foreach (['month' => 'year_to_date', 'quarter' => 'year_to_date', 'year' => 'cus
         'run' => fn(array $f) => cmp_income($f, cmp_periods($f['from'], $f['to'], $f['_mode']), false),
     ]);
     Report::define('cmp_bs_' . $cmpMode, [
+        'line_titles' => 'bs',
         'filters' => ['range', 'class'],
         'default_dates' => $cmpDates,
         'sortable' => false,
@@ -307,6 +309,7 @@ foreach (['month' => 'year_to_date', 'quarter' => 'year_to_date', 'year' => 'cus
 }
 
 Report::define('cmp_is_custom', [
+    'line_titles' => 'is',
     'filters' => ['class'],
     'sortable' => false,
     'layout_defaults' => ['col_wrap' => '1'],
@@ -322,6 +325,7 @@ Report::define('cmp_is_custom', [
 ]);
 
 Report::define('cmp_bs_custom', [
+    'line_titles' => 'bs',
     'filters' => ['class'],
     'sortable' => false,
     'layout_defaults' => ['col_wrap' => '1'],

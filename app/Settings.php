@@ -73,6 +73,8 @@ final class Settings
         'bir_signatory_title'       => '',
         'bir_signatory_tin'         => '',
         'logo_targets'              => '',
+        // v49: the financial statement line titles renamed by the company (JSON: line key => title; app/FsTitles.php)
+        'fs_line_titles'            => '',
     ];
 
     public static function all(): array

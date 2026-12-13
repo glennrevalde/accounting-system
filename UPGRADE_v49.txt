@@ -1,0 +1,81 @@
+G-SMaRT Accounting - version 49 (2027-03-25)
+=============================================
+
+This package holds only the files that were added or changed since version 48.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+1. Back up the database.
+2. Run database/migrations/2027_03_25_fs_line_titles.sql on it
+   (phpMyAdmin: Import; Navicat: Execute SQL File). It works on MySQL 5.5 and
+   can be run a second time. It adds the page Financial > Setup > Financial
+   Statement Line Titles for the roles that may open Module Default Accounts,
+   with the same rights (those who may edit Module Default Accounts may rename
+   the titles; the others may only look). No table or column is added, nothing
+   is deleted and no amount changes. With several companies, run it on every
+   company's database (Super Admin: Companies > Update databases).
+3. Press Ctrl+F5 once in the browser (the style sheet changed).
+
+New: Financial > Setup > Financial Statement Line Titles
+--------------------------------------------------------
+Renames the headings, totals and result lines of the financial statements,
+for example:
+   Income                        -> Revenues
+   GROSS PROFIT                  -> GROSS SURPLUS
+   NET INCOME                    -> NET SURPLUS (DEFICIT)
+   TOTAL LIABILITIES AND EQUITY  -> TOTAL LIABILITIES AND MEMBERS' EQUITY
+ - One tab per statement:
+     Income Statement (13 lines): Income, Cost of Goods Sold, Expenses,
+       Other Income, Other Expenses and their totals; GROSS PROFIT, NET
+       OPERATING INCOME, NET INCOME.
+     Balance Sheet (21 lines): ASSETS, LIABILITIES, EQUITY and their totals;
+       Current Assets, Fixed Assets, Other Assets, Current Liabilities,
+       Long-term Liabilities, Equity and their totals; Net Income (fiscal
+       year to date); TOTAL LIABILITIES AND EQUITY; Net income of the period
+       (Balance Sheet by Date Range).
+     Statement of Cash Flows (11 lines): OPERATING, INVESTING and FINANCING
+       ACTIVITIES and their net cash lines; Net Income; the words after a
+       depreciation account; NET CASH INCREASE (DECREASE) FOR THE PERIOD;
+       Cash at beginning of period; CASH AT END OF PERIOD.
+ - Each line shows its standard title and a box for your title; an empty box
+   prints the standard title. "How it prints" draws a sample statement with
+   the titles as they are typed. Renamed lines are marked, and each tab says
+   how many of its lines are renamed.
+ - Save line titles keeps them; the arrow at the end of a line, or
+   "Standard titles for the ..." for a whole tab, goes back to the standard.
+ - The titles apply at once to: Income Statement, Income Statement by Class,
+   Comparative Income Statement by Month / Quarter / Year / Custom Range,
+   Income Statement vs Budget, Balance Sheet, Balance Sheet by Class,
+   Comparative Balance Sheet by Month / Quarter / Year / Custom Date, Balance
+   Sheet by Date Range, Balance Sheet vs Budget, Statement of Cash Flows and
+   Statement of Cash Flows by Class; on screen, printed, Save as PDF, Export
+   to spreadsheet and memorized / scheduled reports. The figures do not change.
+ - Each of these statements has a "Line titles" button that opens the page on
+   its tab (for the users who may open the page).
+ - The titles are the company's: every user sees the same ones. Every change
+   is in the audit trail with the old and the new title.
+ - The account lines print the accounts' names; rename those on the Chart of
+   Accounts.
+
+Files
+-----
+New:
+  app/FsTitles.php                     the line titles
+  modules/coa/fs_titles.php            the page
+  database/migrations/2027_03_25_fs_line_titles.sql
+  assets/manual/img/coa_fs_titles__main.jpg,
+  rpt_income_statement__titles.jpg      User's Manual pictures
+  UPGRADE_v49.txt
+Changed:
+  app/reports/finance.php, app/reports/comparative.php, app/reports/budgets.php
+                                        the statements print the titles
+  app/Report.php                        the Line titles button
+  app/registry.php, app/Schema.php, app/Settings.php
+  assets/css/app.css
+  database/accounting_system.sql, database/accounting_system_clean.sql
+                                        (new installs)
+  views/manual/chapters/03-chart-of-accounts.html, views/manual/manual.json,
+  views/manual/search.json
+  README.md

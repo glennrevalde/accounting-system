@@ -241,11 +241,13 @@ Report::define('trial_balance_class', [
 function fin_balance_sheet_rows(array $cols, array $bal, array $prior, array $ytd, string $asof, string $fy, array $linkExtra = []): array
 {
     $re = Accts::get('retained_earnings');
+    // v49: section and group => their line keys (FsTitles: the titles the company gave them)
     $sections = [
-        'ASSETS' => ['Current Assets' => ['Bank', 'Accounts Receivable', 'Other Current Asset'], 'Fixed Assets' => ['Fixed Asset'], 'Other Assets' => ['Other Asset']],
-        'LIABILITIES' => ['Current Liabilities' => ['Accounts Payable', 'Credit Card', 'Other Current Liability'], 'Long-term Liabilities' => ['Long Term Liability']],
-        'EQUITY' => ['Equity' => ['Equity']],
+        'ASSETS' => ['current_assets' => ['Bank', 'Accounts Receivable', 'Other Current Asset'], 'fixed_assets' => ['Fixed Asset'], 'other_assets' => ['Other Asset']],
+        'LIABILITIES' => ['current_liabilities' => ['Accounts Payable', 'Credit Card', 'Other Current Liability'], 'lt_liabilities' => ['Long Term Liability']],
+        'EQUITY' => ['equity_group' => ['Equity']],
     ];
+    $secKey = ['ASSETS' => 'assets', 'LIABILITIES' => 'liabilities', 'EQUITY' => 'equity'];
     $zero = array_fill_keys($cols, 0.0);
     $withVals = function (array $row, array $vals) use ($cols): array {
         foreach ($cols as $k) {
@@ -256,9 +258,9 @@ function fin_balance_sheet_rows(array $cols, array $bal, array $prior, array $yt
     $rows = [];
     $totals = [];
     foreach ($sections as $sec => $groups) {
-        $rows[] = ['name' => $sec, '_class' => 'group-row'];
+        $rows[] = ['name' => FsTitles::t('bs_' . $secKey[$sec]), '_class' => 'group-row'];
         $secTotal = $zero;
-        foreach ($groups as $gname => $types) {
+        foreach ($groups as $gkey => $types) {
             $gTotal = $zero;
             $gRows = [];
             foreach (fin_accounts() as $a) {
@@ -288,7 +290,7 @@ function fin_balance_sheet_rows(array $cols, array $bal, array $prior, array $yt
                 }
             }
             if ($sec === 'EQUITY') {
-                $gRows[] = $withVals(['name' => 'Net Income (fiscal year to date)', '_class' => 'indent-2',
+                $gRows[] = $withVals(['name' => FsTitles::t('bs_ytd_income'), '_class' => 'indent-2',
                     '_links' => ['name' => Report::link('rpt.income_statement', ['from' => $fy, 'to' => $asof, 'dates' => 'custom'] + $linkExtra)]], $ytd);
                 foreach ($cols as $k) {
                     $gTotal[$k] += $ytd[$k] ?? 0.0;
@@ -297,26 +299,27 @@ function fin_balance_sheet_rows(array $cols, array $bal, array $prior, array $yt
             if (!$gRows) {
                 continue;
             }
-            $rows[] = ['name' => $gname, '_class' => 'indent-1 fw-semibold'];
+            $rows[] = ['name' => FsTitles::t('bs_' . $gkey), '_class' => 'indent-1 fw-semibold'];
             $rows = array_merge($rows, $gRows);
-            $rows[] = $withVals(['name' => 'Total ' . $gname, '_class' => 'subtotal-row indent-1'], $gTotal);
+            $rows[] = $withVals(['name' => FsTitles::t('bs_' . $gkey . '_total'), '_class' => 'subtotal-row indent-1'], $gTotal);
             foreach ($cols as $k) {
                 $secTotal[$k] += $gTotal[$k];
             }
         }
-        $rows[] = $withVals(['name' => 'TOTAL ' . $sec, '_class' => 'total-row'], $secTotal);
+        $rows[] = $withVals(['name' => FsTitles::t('bs_' . $secKey[$sec] . '_total'), '_class' => 'total-row'], $secTotal);
         $totals[$sec] = $secTotal;
     }
     $le = [];
     foreach ($cols as $k) {
         $le[$k] = ($totals['LIABILITIES'][$k] ?? 0) + ($totals['EQUITY'][$k] ?? 0);
     }
-    $rows[] = $withVals(['name' => 'TOTAL LIABILITIES AND EQUITY', '_class' => 'total-row'], $le);
+    $rows[] = $withVals(['name' => FsTitles::t('bs_le_total'), '_class' => 'total-row'], $le);
     $totals['LE'] = $le;
     return [$rows, $totals];
 }
 
 Report::define('balance_sheet', [
+    'line_titles' => 'bs',
     'filters' => ['asof', 'class'],
     'sortable' => false,
     'run' => function (array $f): array {
@@ -343,6 +346,7 @@ Report::define('balance_sheet', [
 ]);
 
 Report::define('balance_sheet_class', [
+    'line_titles' => 'bs',
     'filters' => ['asof'],
     'sortable' => false,
     'run' => function (array $f): array {
@@ -415,6 +419,8 @@ function fin_income_rows(array $by, array $keys, callable $link): array
         'Other Income' => [['Other Income'], 1],
         'Other Expenses' => [['Other Expense'], -1],
     ];
+    // v49: the line keys of the sections (FsTitles: the titles the company gave them)
+    $secKey = ['Income' => 'is_income', 'Cost of Goods Sold' => 'is_cogs', 'Expenses' => 'is_expenses', 'Other Income' => 'is_other_income', 'Other Expenses' => 'is_other_expenses'];
     $rows = [];
     $sum = [];
     $makeRow = function (string $name, array $vals, string $class, ?string $url = null) use ($keys) {
@@ -445,16 +451,16 @@ function fin_income_rows(array $by, array $keys, callable $link): array
         }
         $sum[$sec] = $secVals;
         if ($secRows) {
-            $rows[] = ['name' => $sec, '_class' => 'group-row'];
+            $rows[] = ['name' => FsTitles::t($secKey[$sec]), '_class' => 'group-row'];
             $rows = array_merge($rows, $secRows);
-            $rows[] = $makeRow('Total ' . $sec, $secVals, 'subtotal-row');
+            $rows[] = $makeRow(FsTitles::t($secKey[$sec] . '_total'), $secVals, 'subtotal-row');
         }
         if ($sec === 'Cost of Goods Sold') {
             $gp = [];
             foreach (array_merge(array_keys($sum['Income'] ?? []), array_keys($secVals)) as $k) {
                 $gp[$k] = ($sum['Income'][$k] ?? 0) - ($secVals[$k] ?? 0);
             }
-            $rows[] = $makeRow('GROSS PROFIT', $gp, 'total-row');
+            $rows[] = $makeRow(FsTitles::t('is_gross'), $gp, 'total-row');
             $sum['Gross'] = $gp;
         }
         if ($sec === 'Expenses') {
@@ -462,7 +468,7 @@ function fin_income_rows(array $by, array $keys, callable $link): array
             foreach (array_merge(array_keys($sum['Gross'] ?? []), array_keys($secVals)) as $k) {
                 $op[$k] = ($sum['Gross'][$k] ?? 0) - ($secVals[$k] ?? 0);
             }
-            $rows[] = $makeRow('NET OPERATING INCOME', $op, 'total-row');
+            $rows[] = $makeRow(FsTitles::t('is_operating'), $op, 'total-row');
             $sum['Operating'] = $op;
         }
     }
@@ -470,11 +476,12 @@ function fin_income_rows(array $by, array $keys, callable $link): array
     foreach (array_unique(array_merge(array_keys($sum['Operating'] ?? []), array_keys($sum['Other Income'] ?? []), array_keys($sum['Other Expenses'] ?? []))) as $k) {
         $ni[$k] = ($sum['Operating'][$k] ?? 0) + ($sum['Other Income'][$k] ?? 0) - ($sum['Other Expenses'][$k] ?? 0);
     }
-    $rows[] = $makeRow('NET INCOME', $ni, 'total-row');
+    $rows[] = $makeRow(FsTitles::t('is_net'), $ni, 'total-row');
     return $rows;
 }
 
 Report::define('income_statement', [
+    'line_titles' => 'is',
     'filters' => ['range', 'columns', 'class'],
     'default_dates' => 'year_to_date',
     'sortable' => false,
@@ -506,6 +513,7 @@ Report::define('income_statement', [
 ]);
 
 Report::define('income_statement_class', [
+    'line_titles' => 'is',
     'filters' => ['range'],
     'default_dates' => 'year_to_date',
     'sortable' => false,
@@ -572,7 +580,7 @@ function fin_cash_flow_rows(array $cols, array $change, array $ni, array $begin)
         $tot['inv'][$k] = 0.0;
         $tot['fin'][$k] = 0.0;
     }
-    $rows = [['name' => 'OPERATING ACTIVITIES', '_class' => 'group-row'], $vals(['name' => 'Net Income', '_class' => 'indent-1'], $ni)];
+    $rows = [['name' => FsTitles::t('cf_operating'), '_class' => 'group-row'], $vals(['name' => FsTitles::t('cf_net_income'), '_class' => 'indent-1'], $ni)];
     $lines = ['op' => [], 'inv' => [], 'fin' => []];
     foreach (fin_accounts() as $a) {
         foreach ($groups as $g => $types) {
@@ -592,29 +600,29 @@ function fin_cash_flow_rows(array $cols, array $change, array $ni, array $begin)
             // depreciation is a non-cash adjustment to operating activities
             $dep = $a['account_type'] === 'Fixed Asset' && $a['normal_balance'] === 'Credit';
             $into = $dep ? 'op' : $g;
-            $lines[$into][] = $vals(['name' => $label . ($dep ? ' (depreciation)' : ''), '_class' => 'indent-1'], $v);
+            $lines[$into][] = $vals(['name' => $label . ($dep && FsTitles::t('cf_depreciation') !== '' ? ' ' . FsTitles::t('cf_depreciation') : ''), '_class' => 'indent-1'], $v);
             foreach ($cols as $k) {
                 $tot[$into][$k] += $v[$k];
             }
         }
     }
     $rows = array_merge($rows, $lines['op']);
-    $rows[] = $vals(['name' => 'Net cash provided by operating activities', '_class' => 'subtotal-row'], $tot['op']);
-    $rows[] = ['name' => 'INVESTING ACTIVITIES', '_class' => 'group-row'];
+    $rows[] = $vals(['name' => FsTitles::t('cf_operating_total'), '_class' => 'subtotal-row'], $tot['op']);
+    $rows[] = ['name' => FsTitles::t('cf_investing'), '_class' => 'group-row'];
     $rows = array_merge($rows, $lines['inv']);
-    $rows[] = $vals(['name' => 'Net cash provided by investing activities', '_class' => 'subtotal-row'], $tot['inv']);
-    $rows[] = ['name' => 'FINANCING ACTIVITIES', '_class' => 'group-row'];
+    $rows[] = $vals(['name' => FsTitles::t('cf_investing_total'), '_class' => 'subtotal-row'], $tot['inv']);
+    $rows[] = ['name' => FsTitles::t('cf_financing'), '_class' => 'group-row'];
     $rows = array_merge($rows, $lines['fin']);
-    $rows[] = $vals(['name' => 'Net cash provided by financing activities', '_class' => 'subtotal-row'], $tot['fin']);
+    $rows[] = $vals(['name' => FsTitles::t('cf_financing_total'), '_class' => 'subtotal-row'], $tot['fin']);
     $net = [];
     $endv = [];
     foreach ($cols as $k) {
         $net[$k] = r2($tot['op'][$k] + $tot['inv'][$k] + $tot['fin'][$k]);
         $endv[$k] = r2(($begin[$k] ?? 0.0) + $net[$k]);
     }
-    $rows[] = $vals(['name' => 'NET CASH INCREASE (DECREASE) FOR THE PERIOD', '_class' => 'total-row'], $net);
-    $rows[] = $vals(['name' => 'Cash at beginning of period'], $begin);
-    $rows[] = $vals(['name' => 'CASH AT END OF PERIOD', '_class' => 'total-row'], $endv);
+    $rows[] = $vals(['name' => FsTitles::t('cf_net'), '_class' => 'total-row'], $net);
+    $rows[] = $vals(['name' => FsTitles::t('cf_begin')], $begin);
+    $rows[] = $vals(['name' => FsTitles::t('cf_end'), '_class' => 'total-row'], $endv);
     return [$rows, $net];
 }
 
@@ -625,6 +633,7 @@ function fin_cash_accounts(): array
 }
 
 Report::define('cash_flow', [
+    'line_titles' => 'cf',
     'filters' => ['range', 'class'],
     'default_dates' => 'year_to_date',
     'sortable' => false,
@@ -652,6 +661,7 @@ Report::define('cash_flow', [
  * net income, changes in the balance sheet accounts and bank and cash balances from the entries carrying that class.
  */
 Report::define('cash_flow_class', [
+    'line_titles' => 'cf',
     'filters' => ['range'],
     'default_dates' => 'year_to_date',
     'sortable' => false,

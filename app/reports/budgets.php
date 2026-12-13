@@ -126,6 +126,7 @@ Report::define('trial_balance_totals', [
 // ---------------------------------------------------------------------------- balance sheet by date range
 
 Report::define('balance_sheet_range', [
+    'line_titles' => 'bs',
     'filters' => ['range', 'class'],
     'default_dates' => 'this_month',
     'sortable' => false,
@@ -152,7 +153,8 @@ Report::define('balance_sheet_range', [
         $rows = [];
         $totals = [];
         foreach ($sections as $section => $types) {
-            $rows[] = ['account' => strtoupper($section), '_class' => 'group-row'];
+            $tk = 'bs_' . strtolower($section);
+            $rows[] = ['account' => FsTitles::renamed($tk) ? mb_strtoupper(FsTitles::t($tk)) : strtoupper($section), '_class' => 'group-row'];
             $sum = 0.0;
             foreach (fin_accounts() as $a) {
                 if (!in_array($a['account_type'], $types, true)) {
@@ -168,13 +170,13 @@ Report::define('balance_sheet_range', [
                     '_links' => ['account' => Report::link('rpt.general_ledger', ['account_id' => $a['id'], 'from' => $f['from'], 'to' => $f['to'], 'dates' => 'custom', 'class_id' => $cls])]];
             }
             if ($section === 'Equity' && abs($ni) >= 0.005) {
-                $rows[] = ['account' => 'Net income of the period', 'change' => r2($ni), '_class' => 'indent-1'];
+                $rows[] = ['account' => FsTitles::t('bs_period_income'), 'change' => r2($ni), '_class' => 'indent-1'];
                 $sum += $ni;
             }
             $totals[$section] = r2($sum);
-            $rows[] = ['account' => 'Total ' . strtolower($section), 'change' => r2($sum), '_class' => 'subtotal-row'];
+            $rows[] = ['account' => FsTitles::t($tk . '_total', 'Total ' . strtolower($section)), 'change' => r2($sum), '_class' => 'subtotal-row'];
         }
-        $rows[] = ['account' => 'LIABILITIES AND EQUITY', 'change' => r2($totals['Liabilities'] + $totals['Equity']), '_class' => 'total-row'];
+        $rows[] = ['account' => FsTitles::t('bs_le_total', 'LIABILITIES AND EQUITY'), 'change' => r2($totals['Liabilities'] + $totals['Equity']), '_class' => 'total-row'];
         return [
             'grouped' => true,
             'notes' => fin_class_note($cls) . 'Only the transactions dated in this range are included: every figure is the change during the period, not the balance at the end of it. '
@@ -188,6 +190,7 @@ Report::define('balance_sheet_range', [
 // ---------------------------------------------------------------------------- income statement vs budget
 
 Report::define('budget_income', [
+    'line_titles' => 'is',
     'filters' => ['class'],
     'extra_filters' => [
         'budget' => ['Budget', fn() => budget_rpt_options('pl'), null],
@@ -212,6 +215,7 @@ Report::define('budget_income', [
 // ---------------------------------------------------------------------------- balance sheet vs budget
 
 Report::define('budget_balance', [
+    'line_titles' => 'bs',
     'filters' => ['class'],
     'extra_filters' => [
         'budget' => ['Budget', fn() => budget_rpt_options('bs'), null],
@@ -237,6 +241,10 @@ Report::define('budget_balance', [
  * Builds a budget report: one row per account with the actual figure, the budget and the difference.
  * $sections: heading => account types. $isPl: totals are summed as income less cost (a balance sheet just totals).
  */
+/** v49: the sections of the budget reports => their lines on Financial Statement Line Titles */
+const BUDGET_RPT_TITLE_KEYS = ['Income' => 'is_income', 'Cost of Goods Sold' => 'is_cogs', 'Expenses' => 'is_expenses', 'Other income' => 'is_other_income',
+    'Other expenses' => 'is_other_expenses', 'Assets' => 'bs_assets', 'Liabilities' => 'bs_liabilities', 'Equity' => 'bs_equity'];
+
 function budget_rpt_build(array $b, array $f, array $sections, bool $isPl): array
 {
     $periods = Budgets::periods($b);
@@ -291,10 +299,12 @@ function budget_rpt_build(array $b, array $f, array $sections, bool $isPl): arra
         if (!$body) {
             continue;
         }
-        $rows[] = ['account' => strtoupper($heading), '_class' => 'group-row'];
+        // v49: the titles the company gave the lines (Financial Statement Line Titles)
+        $tk = BUDGET_RPT_TITLE_KEYS[$heading] ?? null;
+        $rows[] = ['account' => $tk && FsTitles::renamed($tk) ? mb_strtoupper(FsTitles::t($tk)) : strtoupper($heading), '_class' => 'group-row'];
         $rows = array_merge($rows, $body);
         [$sdiff, $spct] = budget_rpt_diff(r2($secA), r2($secB));
-        $rows[] = ['account' => 'Total ' . strtolower($heading), 'actual' => r2($secA), 'budget' => r2($secB), 'diff' => $sdiff, 'pct' => $spct, '_class' => 'subtotal-row'];
+        $rows[] = ['account' => $tk ? FsTitles::t($tk . '_total', 'Total ' . strtolower($heading)) : 'Total ' . strtolower($heading), 'actual' => r2($secA), 'budget' => r2($secB), 'diff' => $sdiff, 'pct' => $spct, '_class' => 'subtotal-row'];
         $sectionTotals[$heading] = [r2($secA), r2($secB)];
         $tot['actual'] += $secA;
         $tot['budget'] += $secB;
@@ -306,7 +316,7 @@ function budget_rpt_build(array $b, array $f, array $sections, bool $isPl): arra
         $cost = ($sectionTotals['Cost of Goods Sold'][0] ?? 0) + ($sectionTotals['Expenses'][0] ?? 0) + ($sectionTotals['Other expenses'][0] ?? 0);
         $cb = ($sectionTotals['Cost of Goods Sold'][1] ?? 0) + ($sectionTotals['Expenses'][1] ?? 0) + ($sectionTotals['Other expenses'][1] ?? 0);
         [$d, $p] = budget_rpt_diff(r2($income - $cost), r2($ib - $cb));
-        $rows[] = ['account' => 'NET INCOME', 'actual' => r2($income - $cost), 'budget' => r2($ib - $cb), 'diff' => $d, 'pct' => $p, '_class' => 'total-row'];
+        $rows[] = ['account' => FsTitles::t('is_net'), 'actual' => r2($income - $cost), 'budget' => r2($ib - $cb), 'diff' => $d, 'pct' => $p, '_class' => 'total-row'];
     }
     $range = $periods[$months[0] - 1]['label'] . ' - ' . $periods[end($months) - 1]['label'];
     return [

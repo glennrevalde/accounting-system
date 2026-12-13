@@ -42,6 +42,8 @@ return [
         'coa.journal'          => ['coa', 'Make Journal Entries', 'transaction', 'Transactions', 'coa/journal.php', ['type' => 'journal'], 1],
         'coa.default_accounts' => ['coa', 'Module Default Accounts', 'setup', 'Setup', 'coa/default_accounts.php', [], 1],
         'coa.lists'            => ['coa', 'Terms, Tax Codes & Other Lists', 'setup', 'Setup', 'coa/lists.php', [], 1],
+        // v49: the headings, totals and result lines of the financial statements, in the company's own words
+        'coa.fs_titles'        => ['coa', 'Financial Statement Line Titles', 'setup', 'Setup', 'coa/fs_titles.php', [], 1],
         'rpt.trial_balance'    => ['coa', 'Trial Balance', 'report', 'Reports', 'reports/run.php', ['report' => 'trial_balance'], 1],
         'rpt.trial_balance_class' => ['coa', 'Trial Balance by Class', 'report', 'Reports', 'reports/run.php', ['report' => 'trial_balance_class'], 1],
         'rpt.balance_sheet'    => ['coa', 'Balance Sheet', 'report', 'Reports', 'reports/run.php', ['report' => 'balance_sheet'], 1],
