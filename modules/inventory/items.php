@@ -108,6 +108,45 @@ if ($a === 'uom_new') {
     return;
 }
 
+// v51: delete an item that was never used: one (Delete item on its form) or the ones ticked on the list.
+// An item on any transaction stays and can only be made inactive (app/ItemUsage.php).
+if (($a === 'delete' || $a === 'delete_many') && is_post()) {
+    Access::require($pageKey, 'delete');
+    if ($a === 'delete') {
+        $id = (int)g('id');
+        try {
+            $gone = ItemUsage::delete($id, $pageKey);
+        } catch (UserError $e) {
+            flash('warning', $e->getMessage());
+            redirect(url($pageKey, ['a' => 'edit', 'id' => $id]));
+        }
+        flash('success', 'Item ' . $gone['code'] . ' deleted.');
+        redirect(url($pageKey, ['type' => $gone['item_type']]));
+    }
+    $ids = array_values(array_unique(array_filter(array_map('intval', (array)($_POST['ids'] ?? [])))));
+    if (!$ids) {
+        flash('info', 'Tick the items to delete first.');
+        redirect(url($pageKey, array_filter(['type' => g('type'), 'inactive' => g('inactive'), 'category_id' => g('category_id')])));
+    }
+    $done = [];
+    $kept = [];
+    foreach ($ids as $id) {
+        try {
+            $done[] = ItemUsage::delete($id, $pageKey)['code'];
+        } catch (UserError $e) {
+            $code = (string)DB::value('SELECT code FROM items WHERE id = :i', ['i' => $id]);
+            $kept[] = $code !== '' ? $code : '#' . $id;
+        }
+    }
+    if ($done) {
+        flash('success', count($done) . ' item' . (count($done) === 1 ? '' : 's') . ' deleted: ' . implode(', ', array_slice($done, 0, 12)) . (count($done) > 12 ? ' and ' . (count($done) - 12) . ' more' : '') . '.');
+    }
+    if ($kept) {
+        flash('warning', 'Not deleted, because they are on transactions or used by another item, formula or memorized transaction: ' . implode(', ', $kept) . '. Make them inactive instead.');
+    }
+    redirect(url($pageKey, array_filter(['type' => g('type'), 'inactive' => g('inactive'), 'category_id' => g('category_id')])));
+}
+
 if ($a === 'new' || $a === 'edit') {
     $it = null;
     if ($a === 'edit') {
@@ -587,9 +626,36 @@ if ($a === 'new' || $a === 'edit') {
     })();
     </script>
     <?php endif; ?>
-    <?php if ($canEdit): ?><div class="mt-2"><?= save_buttons('Save item', url($pageKey, ['type' => $type]), Access::can($pageKey, 'create')) ?></div><?php endif; ?>
+    <?php
+    // v51: an item never used can be deleted; one on a transaction can only be made inactive
+    $canDelete = $it && Access::can($pageKey, 'delete');
+    $why = $canDelete ? ItemUsage::refusal((int)$it['id']) : null;
+    ?>
+    <?php if ($canEdit || $canDelete): ?><div class="mt-2 d-flex flex-wrap align-items-center gap-2 item-save-bar">
+      <?= $canEdit ? save_buttons('Save item', url($pageKey, ['type' => $type]), Access::can($pageKey, 'create')) : '' ?>
+      <?php if ($canDelete && !$why): ?>
+        <button type="button" class="btn btn-sm btn-outline-danger ms-sm-auto" data-bs-toggle="modal" data-bs-target="#itemDelModal"><i class="bi bi-trash3"></i> Delete item</button>
+      <?php elseif ($canDelete): ?>
+        <span class="item-del-why ms-sm-auto" title="<?= h($why) ?>"><i class="bi bi-lock"></i> Cannot be deleted: <?= h(lcfirst(rtrim($why, '.'))) ?>.</span>
+      <?php endif; ?>
+    </div><?php endif; ?>
     </fieldset>
     </form>
+    <?php if ($canDelete && !$why): ?>
+    <div class="modal fade" id="itemDelModal" tabindex="-1" aria-labelledby="itemDelTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" method="post" action="<?= h(url($pageKey, ['a' => 'delete', 'id' => $it['id']])) ?>"><?= csrf_field() ?>
+        <div class="modal-header"><h5 class="modal-title" id="itemDelTitle"><i class="bi bi-trash3 text-danger"></i> Delete <?= h($it['code']) ?>?</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+        <div class="modal-body">
+          <p class="mb-2"><strong><?= h($it['code']) ?></strong><?= $it['name'] !== $it['code'] ? ' ' . h($it['name']) : '' ?> is not on any transaction, so it can be deleted. Its price level prices<?= $components ? ', its list of items' : '' ?><?= !empty($it['image_file']) ? ' and its FB POS picture' : '' ?> go with it.</p>
+          <p class="small text-muted mb-2">This cannot be undone. The audit trail keeps a copy of what the item was.</p>
+          <label class="form-label small" for="delReason">Reason (optional)</label>
+          <input class="form-control form-control-sm" id="delReason" name="reason" maxlength="200" placeholder="Duplicate, entered by mistake ...">
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Keep it</button>
+          <button class="btn btn-sm btn-danger"><i class="bi bi-trash3"></i> Delete item</button></div>
+      </form></div></div>
+    <?php endif; ?>
     <?php
     layout_end();
     return;
@@ -630,6 +696,13 @@ if ($type === 'tax') {
     }
     $rows = DB::all($sql . ' ORDER BY FIELD(i.item_type,\'service\',\'inventory\',\'non_inventory\',\'assembly\',\'other_charge\',\'subtotal\',\'group\',\'discount\',\'payment\'), i.code', $params);
 }
+// v51: the items never used can be ticked and deleted; the others only made inactive
+$canDel = Access::can($pageKey, 'delete') && $type !== 'tax';
+$blocked = $canDel || g('unused') === '1' ? ItemUsage::blocked() : [];
+$onlyUnused = g('unused') === '1';
+if ($onlyUnused) {
+    $rows = array_values(array_filter($rows, fn($r) => !isset($blocked[(int)$r['id']])));
+}
 if (g('export') === 'csv') {
     Access::require($pageKey, 'print');
     Audit::log('export', 'inv', 'list', null, 'Item list', ['page_key' => $pageKey]);
@@ -668,13 +741,23 @@ layout_start('Item List', ['actions' => $newMenu . ' '
            aria-label="Search the items" data-live-filter="#itemList tbody tr.item-row" data-live-count="#itemCount" data-live-empty="#itemNone"></div>
   <select class="form-select form-select-sm item-list-cat" name="category_id" aria-label="Category" data-no-combo data-autosubmit><?= options(['' => 'All categories', 'none' => '(no category)'] + Lookup::categories(), $catFilter) ?></select>
   <label class="small d-flex align-items-center gap-1 item-list-inactive"><input class="form-check-input m-0" type="checkbox" name="inactive" value="1" <?= checked($showInactive) ?> data-autosubmit> Include inactive</label>
+  <label class="small d-flex align-items-center gap-1 item-list-inactive" title="The items not on any transaction: the ones that can be deleted"><input class="form-check-input m-0" type="checkbox" name="unused" value="1" <?= checked($onlyUnused) ?> data-autosubmit> Never used only</label>
   <span class="small text-muted item-list-count"><span id="itemCount"><?= count($rows) ?></span> item(s)</span>
 </form>
+<?php if ($canDel): ?>
+<form method="post" id="itemBulk" action="<?= h(url($pageKey, array_filter(['a' => 'delete_many', 'type' => $type, 'inactive' => $showInactive ? '1' : null, 'category_id' => $catFilter]))) ?>"><?= csrf_field() ?>
+<div class="item-bulk-bar" id="itemBulkBar" hidden>
+  <span><strong id="itemBulkN">0</strong> item(s) ticked</span>
+  <button type="button" class="btn btn-sm btn-outline-secondary" id="itemBulkClear">Clear</button>
+  <button type="button" class="btn btn-sm btn-danger ms-auto" data-bs-toggle="modal" data-bs-target="#itemBulkModal"><i class="bi bi-trash3"></i> Delete ticked items</button>
+</div>
+<?php endif; ?>
 <div class="card"><div class="table-responsive"><table class="table table-sm table-hover mb-0" id="itemList">
-  <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Category</th><th>Unit</th><th class="num">Price</th><?= $viewCosts ? '<th class="num">Cost</th><th class="num">Avg cost</th>' : '' ?><th class="num">On hand</th><th>Tax</th><th>Pref. vendor</th></tr></thead>
+  <thead><tr><?php if ($canDel): ?><th class="item-sel"><input class="form-check-input" type="checkbox" id="itemSelAll" aria-label="Tick every item shown that can be deleted" title="Tick every item shown that can be deleted"></th><?php endif; ?><th>Code</th><th>Name</th><th>Type</th><th>Category</th><th>Unit</th><th class="num">Price</th><?= $viewCosts ? '<th class="num">Cost</th><th class="num">Avg cost</th>' : '' ?><th class="num">On hand</th><th>Tax</th><th>Pref. vendor</th></tr></thead>
   <tbody>
   <?php foreach ($rows as $r): ?>
     <tr class="item-row <?= (int)$r['is_active'] ? '' : 'text-muted' ?>" data-filter-text="<?= h($r['code'] . ' ' . $r['name'] . ' ' . $r['barcode'] . ' ' . $r['category'] . ' ' . $r['vendor'] . ' ' . ($typeLabels[$r['item_type']] ?? '') . ' ' . $r['description']) ?>">
+      <?php if ($canDel): $bk = $blocked[(int)$r['id']] ?? null; ?><td class="item-sel"><?php if (!$bk): ?><input class="form-check-input item-cb" type="checkbox" name="ids[]" value="<?= (int)$r['id'] ?>" aria-label="Tick <?= h($r['code']) ?> to delete it"><?php else: ?><i class="bi bi-lock item-lock" title="<?= $bk === 'txn' ? 'On transactions: it can only be made inactive' : 'Part of an assembly, item group, formula or memorized transaction' ?>"></i><?php endif; ?></td><?php endif; ?>
       <td><a href="<?= h(url($pageKey, ['a' => 'edit', 'id' => $r['id']])) ?>"><?= h($r['code']) ?></a></td><td><?= h($r['name']) ?></td>
       <td class="small"><?= h($typeLabels[$r['item_type']]) ?></td><td class="small"><?= h($r['category']) ?></td><td><?= h($r['unit']) ?></td>
       <td class="num"><?= $r['item_type'] === 'discount' && (float)$r['discount_pct'] > 0 ? h(pct($r['discount_pct'])) : money($r['sales_price'], true) ?></td>
@@ -682,9 +765,50 @@ layout_start('Item List', ['actions' => $newMenu . ' '
       <td class="num <?= (float)$r['on_hand'] < 0 ? 'neg' : '' ?>"><?= in_array($r['item_type'], ['inventory', 'assembly'], true) ? qty($r['on_hand']) : '' ?></td>
       <td class="small"><?= h(Lookup::taxCodes()[$r['tax_code_id']] ?? '') ?></td><td class="small"><?= h($r['vendor']) ?></td></tr>
   <?php endforeach; ?>
-  <tr id="itemNone"><td colspan="<?= $viewCosts ? 11 : 9 ?>" class="text-muted text-center py-3"><?= $rows ? 'No item matches what you typed.' : 'No item on this list yet.' ?></td></tr>
+  <tr id="itemNone"><td colspan="<?= ($viewCosts ? 11 : 9) + ($canDel ? 1 : 0) ?>" class="text-muted text-center py-3"><?= $rows ? 'No item matches what you typed.' : ($onlyUnused ? 'Every item here is on a transaction or used by another item.' : 'No item on this list yet.') ?></td></tr>
   </tbody>
 </table></div></div>
+<?php if ($canDel): ?>
+<p class="small text-muted mt-2 mb-0"><i class="bi bi-lock"></i> marks an item on a transaction (or part of an assembly, item group, formula or memorized transaction): it cannot be deleted, only made inactive. Tick the items never used to delete them.</p>
+<div class="modal fade" id="itemBulkModal" tabindex="-1" aria-labelledby="itemBulkTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title" id="itemBulkTitle"><i class="bi bi-trash3 text-danger"></i> Delete <span id="itemBulkN2">0</span> item(s)?</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+  <div class="modal-body"><p class="mb-2">None of them is on a transaction. Their price level prices and FB POS pictures go with them. This cannot be undone; the audit trail keeps a copy of each.</p>
+    <div class="item-bulk-list small" id="itemBulkList"></div>
+    <label class="form-label small mt-2" for="bulkReason">Reason (optional)</label>
+    <input class="form-control form-control-sm" id="bulkReason" name="reason" maxlength="200" placeholder="Duplicates from the import ..."></div>
+  <div class="modal-footer"><button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Keep them</button>
+    <button class="btn btn-sm btn-danger"><i class="bi bi-trash3"></i> Delete</button></div>
+</div></div></div>
+</form>
+<script>
+(function () {
+  // tick the items to delete; the header box ticks those the search leaves on screen
+  const form = document.getElementById('itemBulk'); if (!form) return;
+  const bar = document.getElementById('itemBulkBar'), all = document.getElementById('itemSelAll');
+  const boxes = () => Array.from(form.querySelectorAll('.item-cb'));
+  const shown = (cb) => { const tr = cb.closest('tr'); return tr && tr.offsetParent !== null && !tr.hidden && tr.style.display !== 'none'; };
+  function paint() {
+    const on = boxes().filter((b) => b.checked);
+    bar.hidden = on.length === 0;
+    document.getElementById('itemBulkN').textContent = on.length;
+    document.getElementById('itemBulkN2').textContent = on.length;
+    const vis = boxes().filter(shown);
+    all.checked = vis.length > 0 && vis.every((b) => b.checked);
+    all.indeterminate = !all.checked && vis.some((b) => b.checked);
+    boxes().forEach((b) => b.closest('tr').classList.toggle('is-ticked', b.checked));
+    const list = document.getElementById('itemBulkList');
+    list.textContent = on.map((b) => b.closest('tr').querySelector('td:nth-child(2) a').textContent).join(', ');
+  }
+  form.addEventListener('change', (e) => { if (e.target.classList.contains('item-cb')) paint(); });
+  all.addEventListener('change', () => { boxes().forEach((b) => { if (shown(b)) b.checked = all.checked; }); paint(); });
+  document.getElementById('itemBulkClear').addEventListener('click', () => { boxes().forEach((b) => { b.checked = false; }); paint(); });
+  // the search narrows the rows: the ticks of rows it hides are taken off, so nothing hidden is deleted
+  const search = document.querySelector('.item-list-search input');
+  if (search) search.addEventListener('input', () => setTimeout(() => { boxes().forEach((b) => { if (!shown(b)) b.checked = false; }); paint(); }, 0));
+  paint();
+})();
+</script>
+<?php endif; ?>
 <script>
 (function () {
   // Export takes the words typed in the search box at the moment it is clicked

@@ -330,6 +330,14 @@
 <td>Tick it to list inactive items too; they are shown in grey. The list changes at once.</td>
 </tr>
 <tr>
+<td><strong>Never used only</strong></td>
+<td>Lists only the items that are not on any transaction: the ones that can be deleted (see <a href="#s-delete-items">Deleting an item that was never used</a>).</td>
+</tr>
+<tr>
+<td>Tick box, or <i class="bi bi-lock"></i></td>
+<td>Shown to users who may delete items. A tick box marks an item never used: tick it to delete it with <strong>Delete ticked items</strong>. A padlock marks an item that is on a transaction, or part of an assembly, item group, processing formula or memorized transaction: it cannot be deleted, only made inactive. Point at the padlock to see why.</td>
+</tr>
+<tr>
 <td><strong>Code</strong></td>
 <td>Click it to open the item.</td>
 </tr>
@@ -359,6 +367,7 @@
 <ul>
 <li><strong>New item:</strong> a menu of the nine types; pick one to open a blank form of that type.</li>
 <li><strong>Category List:</strong> opens the <a href="#pg-inv-categories">Category List</a>, where categories are added, renamed and deleted.</li>
+<li><strong>Delete ticked items:</strong> appears above the list once an item is ticked; deletes the ticked items after you confirm (see <a href="#s-delete-items">Deleting an item that was never used</a>).</li>
 <li><strong>Import from CSV:</strong> opens <strong>System Administration &gt; Import from CSV</strong> with <strong>Inventory items</strong> chosen, to add or update many items from a spreadsheet file (see <a href="manual.php?c=administration#pg-admin-import">Import from CSV</a>). It is shown when you may create on that page.</li>
 <li><strong>Export:</strong> downloads the items of the tab (narrowed by the words in the search box) as a CSV file (type, code, name, description, unit, price, on hand, and cost and average cost for users who may view costs). It needs the Print/Export permission, and the export is recorded in the audit trail.</li>
 </ul>
@@ -652,6 +661,7 @@
 <li><strong>Save item &amp; New:</strong> saves and opens a blank form of the same type.</li>
 <li><strong>Cancel</strong> and <strong>Back to list:</strong> return to the list without saving.</li>
 <li><strong>Inventory Center:</strong> on a saved inventory part or assembly, opens it in the Inventory Center.</li>
+<li><strong>Delete item:</strong> on an item that is not on any transaction, for users who may delete items. On an item that is, the reason it cannot be deleted is shown there instead.</li>
 </ul>
 <h4 id="s-step-by-step-create-an-inventory-part">Step by step: create an inventory part<a class="man-hash" href="#s-step-by-step-create-an-inventory-part" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <ol>
@@ -688,10 +698,28 @@
 <ol>
 <li>Click the item's <strong>Code</strong> on the list (tick <strong>Include inactive</strong> to find an inactive one).</li>
 <li>Change the fields and click <strong>Save item</strong>. Changes apply to new documents; saved documents keep their own figures.</li>
-<li>To retire the item, untick <strong>Active</strong> and save. Items cannot be deleted, because documents still refer to them.</li>
+<li>To retire the item, untick <strong>Active</strong> and save. An item that is on a transaction cannot be deleted, because documents still refer to it; one that was never used can be (see below).</li>
 </ol>
 <div class="man-callout man-important"><div class="man-callout-t"><i class="bi bi-exclamation-triangle"></i>Important</div><p>An inventory part or assembly that still has stock or a value cannot be made inactive. Sell it, transfer it, or adjust it to zero with <a href="#pg-inv-adjust">Adjust Quantity/Value on Hand</a> first; then <strong>Active</strong> can be unticked. Saving it inactive anyway is refused with, for example, "BAG-001 still has 16 on hand (Main Warehouse, Makati Store, Cebu Store) and a value of 8,000.00. Only an inventory item with no balance can be made inactive: sell, transfer or adjust it to zero first." The same rule applies to an <strong>is_active</strong> column of <a href="manual.php?c=administration#pg-admin-import">Import from CSV</a>.</p></div>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/inv_items__active_locked.jpg" title="Click to enlarge"><img src="assets/manual/img/inv_items__active_locked.jpg" alt="An inventory part with stock: Active ticked and locked, with the reason under it" width="1046" height="286" loading="lazy" decoding="async"></a><figcaption>An inventory part with stock: Active ticked and locked, with the reason under it</figcaption></figure>
+<h4 id="s-delete-items">Deleting an item that was never used<a class="man-hash" href="#s-delete-items" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>An item that is not on any transaction can be deleted: one entered by mistake, a duplicate, or a line of an import that should not have been there. Once an item is on a transaction it stays, so that every document, report and the audit trail keep showing it; it can only be made inactive.</p>
+<div class="table-responsive man-table"><table class="table table-sm">
+<thead><tr><th>The item</th><th>What you can do</th></tr></thead>
+<tbody>
+<tr><td>Not on any transaction and not used by another list</td><td>Delete it. Its price level prices, its list of items (an assembly or group) and its FB POS picture go with it.</td></tr>
+<tr><td>On any transaction: an estimate, order, invoice, sales receipt, POS sale, bill, check, item receipt, transfer, adjustment, build, processing order, physical count, or the opening quantity typed on its form</td><td>Only make it inactive (untick <strong>Active</strong> and save).</td></tr>
+<tr><td>Part of an assembly or item group, on a processing formula, or on a memorized transaction</td><td>Take it out of those first (the reason names them), or make it inactive.</td></tr>
+</tbody></table></div>
+<h4 id="s-step-by-step-delete-items">Step by step: delete items<a class="man-hash" href="#s-step-by-step-delete-items" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<ol>
+<li>Open <strong>Inventory &gt; Item List</strong>. Tick <strong>Never used only</strong> to see just the items that can be deleted.</li>
+<li>Tick the items to delete, or the box in the heading to tick every item shown that can be deleted. A bar above the list counts them.</li>
+<li>Click <strong>Delete ticked items</strong>, check the list of items in the window, type a reason if you like, and click <strong>Delete</strong>.</li>
+</ol>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/inv_items__delete_list.jpg" title="Click to enlarge"><img src="assets/manual/img/inv_items__delete_list.jpg" alt="The Item List with two items ticked for deleting; the items on transactions show a padlock" width="1094" height="525" loading="lazy" decoding="async"></a><figcaption>The Item List with two items ticked for deleting; the items on transactions show a padlock</figcaption></figure>
+<p>One item can also be deleted from its form: <strong>Delete item</strong>, beside <strong>Save item</strong>, opens the same window for that item.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/inv_items__delete_item.jpg" title="Click to enlarge"><img src="assets/manual/img/inv_items__delete_item.jpg" alt="Delete item on an item that was never used" width="700" height="389" loading="lazy" decoding="async"></a><figcaption>Delete item on an item that was never used</figcaption></figure><div class="man-callout man-note"><div class="man-callout-t"><i class="bi bi-info-circle"></i>Note</div><p>Deleting needs the <strong>Delete</strong> right on Item List (System Administration &gt; Page Access Configuration); the administrators have it. The system checks again when you delete, so an item used meanwhile is kept and the message names it. Each item deleted is in the audit trail with what it was and the reason. A deleted item cannot be brought back; add it again if it is needed.</p></div>
 <h4 id="s-what-it-records">What it records<a class="man-hash" href="#s-what-it-records" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <p>Saving an item posts nothing, except the opening balance of a new inventory part. That is posted as an inventory adjustment dated <strong>As of</strong> at the chosen <strong>Site</strong>:</p>
 <div class="table-responsive man-table"><table class="table table-sm">

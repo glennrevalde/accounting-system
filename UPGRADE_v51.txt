@@ -1,0 +1,55 @@
+G-SMaRT Accounting - version 51 (2027-04-08)
+=============================================
+
+This package holds only the files that were added or changed since version 50.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+There is no migration in this version and nothing in the database changes.
+Press Ctrl+F5 once in the browser (the style sheet changed).
+
+Deleting an item that was never used
+------------------------------------
+An item that is not on any transaction can now be deleted. An item that is on
+a transaction can only be made inactive, as before.
+ - Inventory > Item List: users who may delete items see a tick box on every
+   item that was never used, and a padlock on the others (point at it to see
+   why). Tick items (or the box in the heading for every item shown that can
+   be deleted), then "Delete ticked items": a window lists them, takes an
+   optional reason, and deletes them. "Never used only" lists just the items
+   that can be deleted.
+ - The item's form: "Delete item" beside Save item, with the same window. On an
+   item that cannot be deleted the reason is shown there instead, for example
+   "Cannot be deleted: it is on 12 transactions, so it can only be made
+   inactive (untick Active and save)."
+ - Cannot be deleted, only made inactive: an item on any transaction (any line
+   of an estimate, order, invoice, sales receipt, POS sale, bill, check, item
+   receipt, transfer, adjustment, build, processing order or physical count,
+   the opening quantity typed on the item included), with stock movements,
+   ledger lines or item group sales.
+ - Cannot be deleted until it is taken out of them: an item that is part of an
+   assembly or item group, on a processing formula, or on a memorized
+   transaction. The reason names them.
+ - Deleted with the item: its price level prices, its stock rows, its own list
+   of items (an assembly or group never used) and its FB POS picture.
+ - The check is made again at the moment of deleting, so an item used in the
+   meantime is kept and the message names it. Every item deleted is in the
+   audit trail with a copy of what it was and the reason.
+ - Deleting needs the Delete right on Item List (System Administration > Page
+   Access Configuration). Administrators and company owners have it; tick
+   Delete for the other roles that should.
+
+Files
+-----
+New:
+  app/ItemUsage.php                         what keeps an item from being deleted
+  assets/manual/img/inv_items__delete_list.jpg,
+  inv_items__delete_item.jpg                 User's Manual pictures
+  UPGRADE_v51.txt
+Changed:
+  modules/inventory/items.php               Item List and the item form
+  assets/css/app.css
+  views/manual/chapters/07-inventory.html, views/manual/search.json
+  README.md

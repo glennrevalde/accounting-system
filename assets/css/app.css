@@ -2656,3 +2656,22 @@ tr.gv-stock-row td:first-child { box-shadow: inset 3px 0 0 #e0a030; }
 .price-grid tr.sp-group td:first-child { box-shadow: inset 3px 0 0 #8fb3ec; }
 .price-grid .sp-group-note { font-size: .74rem; color: #6b7480; font-weight: 500; white-space: normal; }
 .price-grid tr.sp-group .price-default:placeholder-shown { background: #f6f9fd; border-style: dashed; }
+
+/* =====================================================================
+   v51: deleting the items never used
+   ===================================================================== */
+#itemList th.item-sel, #itemList td.item-sel { width: 34px; text-align: center; padding-left: .55rem; padding-right: .2rem; }
+#itemList .item-lock { color: #a3acb7; font-size: .8rem; cursor: help; }
+#itemList tr.is-ticked td { background: #fff4f2; }
+.item-bulk-bar {
+  position: sticky; top: calc(var(--bar-h) + 6px); z-index: 5; display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+  margin-bottom: .6rem; padding: .5rem .75rem; border: 1px solid #f0c4bd; border-radius: var(--radius); background: linear-gradient(180deg, #fff8f6, #fdeeea);
+  box-shadow: var(--raise-1);
+}
+.item-bulk-list { max-height: 140px; overflow-y: auto; padding: .45rem .6rem; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line-soft); }
+.item-del-why { font-size: .8rem; color: #6b7480; max-width: 46rem; }
+.item-del-why .bi { color: #a3acb7; }
+@media (max-width: 575.98px) {
+  .item-save-bar .item-del-why { flex-basis: 100%; }
+  .item-bulk-bar .btn-danger { margin-left: 0 !important; flex: 1 1 100%; }
+}
