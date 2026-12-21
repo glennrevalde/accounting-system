@@ -557,7 +557,7 @@ if ($a === 'new' || $a === 'edit') {
     <?php endif; ?>
     <?php endif; ?>
 
-    <?php if (in_array($type, ['inventory', 'assembly', 'non_inventory', 'service', 'other_charge'], true) && Lookup::priceLevels()):
+    <?php if (in_array($type, ['inventory', 'assembly', 'non_inventory', 'service', 'other_charge', 'group'], true) && Lookup::priceLevels()):
         // every active price level gets a box: blank = the level's percentage, a number = a fixed price for this item
         $plRows = DB::all('SELECT pl.*, pli.custom_price FROM price_levels pl LEFT JOIN price_level_items pli ON pli.price_level_id = pl.id AND pli.item_id = :i WHERE pl.is_active = 1 ORDER BY pl.id', ['i' => $it['id'] ?? 0]);
     ?>
@@ -570,7 +570,7 @@ if ($a === 'new' || $a === 'edit') {
           <input class="form-control form-control-sm text-end" name="pl[<?= (int)$pl['id'] ?>]" value="<?= h($posted !== null ? $posted : ($pl['custom_price'] !== null ? (float)$pl['custom_price'] : '')) ?>" placeholder="Custom price (optional)"></div>
       <?php endforeach; ?>
       </div>
-      <div class="small text-muted mt-2">Leave a box empty to use the level's percentage on the sales price. Rename levels or change their percentages with <?= safe_link('inv.set_prices', [], 'Set Item Prices and Levels') ?> &rsaquo; Rename price levels, or under <?= safe_link('coa.lists', ['tab' => 'price_levels'], 'Terms, Tax Codes & Other Lists') ?>.</div>
+      <div class="small text-muted mt-2"><?php if ($type === 'group'): ?>For an item group the percentage is taken on the group price; a group with no group price sells at its items' prices on each level unless a price is typed here<?= ItemGroups::adopt() ? '' : ' (and only once Adopt the Group Price is switched on)' ?>.<?php else: ?>Leave a box empty to use the level's percentage on the sales price.<?php endif; ?> Rename levels or change their percentages with <?= safe_link('inv.set_prices', [], 'Set Item Prices and Levels') ?> &rsaquo; Rename price levels, or under <?= safe_link('coa.lists', ['tab' => 'price_levels'], 'Terms, Tax Codes & Other Lists') ?>.</div>
       </div></div>
     <script>
     (function () {

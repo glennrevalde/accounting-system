@@ -468,7 +468,7 @@ Report::define('item_price_list', [
         foreach ($levels as $pl) {
             $cols[] = ['key' => 'pl' . $pl['id'], 'label' => $pl['name'], 'type' => 'money'];
         }
-        $sql = "SELECT * FROM items WHERE is_active = 1 AND item_type IN ('inventory','assembly','non_inventory','service','other_charge')";
+        $sql = "SELECT * FROM items WHERE is_active = 1 AND item_type IN ('inventory','assembly','non_inventory','service','other_charge','group')";
         $p = [];
         $sql .= Report::itemCond($f, 'id', $p);
         $custom = [];
@@ -478,12 +478,22 @@ Report::define('item_price_list', [
         $rows = [];
         foreach (DB::all($sql . ' ORDER BY code', $p) as $i) {
             $r = ['code' => $i['code'], 'name' => $i['description'] ?: $i['name'], 'type' => str_replace('_', ' ', $i['item_type']), 'unit' => $i['unit'], 'price' => (float)$i['sales_price'], '_ref' => ['item' => (int)$i['id']]];
+            if ($i['item_type'] === 'group') {
+                // v50: an item group at the price it sells at: its group price, or its items' prices (on each level, as on a sale)
+                $r['type'] = 'item group';
+                $r['price'] = ItemGroups::priceAtLevel((int)$i['id'], null);
+                foreach ($levels as $pl) {
+                    $r['pl' . $pl['id']] = ItemGroups::priceAtLevel((int)$i['id'], (int)$pl['id']);
+                }
+                $rows[] = $r;
+                continue;
+            }
             foreach ($levels as $pl) {
                 $r['pl' . $pl['id']] = $custom[$pl['id']][$i['id']] ?? round((float)$i['sales_price'] * (1 + $pl['adjust_pct'] / 100), 2);
             }
             $rows[] = $r;
         }
-        return ['columns' => $cols, 'rows' => $rows, 'notes' => 'Prices exclude VAT. Price levels apply to the customers assigned to them.'];
+        return ['columns' => $cols, 'rows' => $rows, 'notes' => 'Prices exclude VAT. Price levels apply to the customers assigned to them. An item group is shown at the price it sells at: its group price, or the prices of its items when it has none.'];
     },
 ]);
 

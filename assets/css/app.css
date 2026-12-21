@@ -2649,3 +2649,10 @@ tr.gv-stock-row td:first-child { box-shadow: inset 3px 0 0 #e0a030; }
   .fs-foot .btn { flex: 1 1 100%; }
   .fs-foot .fs-dirty { margin-left: 0 !important; }
 }
+
+/* =====================================================================
+   v50: item groups on Set Item Prices and Levels
+   ===================================================================== */
+.price-grid tr.sp-group td:first-child { box-shadow: inset 3px 0 0 #8fb3ec; }
+.price-grid .sp-group-note { font-size: .74rem; color: #6b7480; font-weight: 500; white-space: normal; }
+.price-grid tr.sp-group .price-default:placeholder-shown { background: #f6f9fd; border-style: dashed; }

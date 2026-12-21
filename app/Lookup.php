@@ -170,18 +170,50 @@ final class Lookup
     /** A price as the customer's price level makes it: the level's custom price for the item, or its percentage */
     public static function levelPrice(int $itemId, float $price, ?int $customerId): float
     {
+        return self::levelPriceById($itemId, $price, self::customerLevel($customerId));
+    }
+
+    /** The price level of a customer (null: none, the standard prices) */
+    public static function customerLevel(?int $customerId): ?int
+    {
         if (!$customerId) {
-            return $price;
+            return null;
         }
         $pl = DB::value('SELECT price_level_id FROM customers WHERE id = :c', ['c' => $customerId]);
-        if (!$pl) {
+        return $pl ? (int)$pl : null;
+    }
+
+    /** v50: the fixed price typed for an item on a price level, or null when the item follows the level's percentage */
+    public static function levelCustom(int $itemId, ?int $levelId): ?float
+    {
+        if (!$levelId) {
+            return null;
+        }
+        $custom = DB::value('SELECT custom_price FROM price_level_items WHERE price_level_id = :p AND item_id = :i', ['p' => $levelId, 'i' => $itemId]);
+        return $custom !== null ? (float)$custom : null;
+    }
+
+    /** A price on a price level: the level's custom price for the item, or its percentage of $price (no level: $price) */
+    public static function levelPriceById(int $itemId, float $price, ?int $levelId): float
+    {
+        if (!$levelId) {
             return $price;
         }
-        $custom = DB::value('SELECT custom_price FROM price_level_items WHERE price_level_id = :p AND item_id = :i', ['p' => $pl, 'i' => $itemId]);
+        $custom = self::levelCustom($itemId, $levelId);
         if ($custom !== null) {
-            return (float)$custom;
+            return $custom;
         }
-        $adj = (float)DB::value('SELECT adjust_pct FROM price_levels WHERE id = :p', ['p' => $pl]);
+        $adj = (float)DB::value('SELECT adjust_pct FROM price_levels WHERE id = :p', ['p' => $levelId]);
         return round($price * (1 + $adj / 100), 2);
+    }
+
+    /** v50: the price of an item (an item group included) on a price level, or the standard price with no level */
+    public static function priceAtLevel(int $itemId, ?int $levelId): float
+    {
+        $item = DB::row('SELECT sales_price, item_type FROM items WHERE id = :i', ['i' => $itemId]);
+        if (($item['item_type'] ?? '') === 'group') {
+            return ItemGroups::priceAtLevel($itemId, $levelId);
+        }
+        return self::levelPriceById($itemId, (float)($item['sales_price'] ?? 0), $levelId);
     }
 }

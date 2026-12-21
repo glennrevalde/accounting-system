@@ -1,0 +1,62 @@
+G-SMaRT Accounting - version 50 (2027-04-01)
+=============================================
+
+This package holds only the files that were added or changed since version 49.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+There is no migration in this version and nothing in the database changes.
+Press Ctrl+F5 once in the browser (the style sheet changed).
+
+Item groups on the price levels, just like an inventory part
+-------------------------------------------------------------
+ - Inventory > Set Item Prices and Levels: the Item type list has
+   "Item groups", and All types lists the groups with the other items. On a
+   group's row:
+     Cost           the cost of the items in the group (average or standard
+                    cost x quantity in the group)
+     Default price  the group price. A group with no group price yet shows
+                    an empty box with the price it sells at in grey (the sum
+                    of its items' prices); typing a figure gives it one.
+     Price levels   an empty box follows the level's percentage of the group
+                    price; a figure is the group's fixed price on that level.
+                    For a group with no group price the grey figure is its
+                    items' prices on that level.
+   Fill a column works on groups too (Cost plus a markup uses the group's
+   cost). Saving is audited as for any item.
+ - The item group's own form (Item List > the group) has the Price levels box
+   that other items have.
+ - Inventory > Change Item Prices lists the groups too (Item type: Item
+   groups). A group with no group price shows "Items' prices": adjusting by a
+   percentage leaves it so; setting the price from cost gives it a group price.
+ - Customers > Reports > Item Price List lists the groups at the price they
+   sell at, on every level.
+ - On estimates, sales orders, invoices, sales receipts, batch invoices and the
+   POS (FB POS included), a customer with a price level gets, for a group:
+   the group's fixed price on that level; else the level's percentage of the
+   group price; else, with no group price, its items' prices on that level.
+   This applies while "Adopt the Group Price in the Item Group" is ticked
+   (System Administration > Company, Security & Closing Date > Inventory and
+   POS); with it unticked groups sell at their items' prices, as before, and
+   Set Item Prices and Levels says so.
+ - Nothing changes for the other items, or for groups without level prices.
+
+Files
+-----
+New:
+  assets/manual/img/inv_set_prices__groups.jpg,
+  inv_items__group_levels.jpg              User's Manual pictures
+  UPGRADE_v50.txt
+Changed:
+  app/ItemGroups.php, app/Lookup.php       group prices on a price level
+  modules/inventory/set_prices.php         Set Item Prices and Levels
+  modules/inventory/change_prices.php      Change Item Prices
+  modules/inventory/items.php              the Price levels box on a group
+  modules/pos/register.php                 POS and FB POS
+  app/reports/customers.php                Item Price List
+  assets/css/app.css
+  views/manual/chapters/05-customers.html, views/manual/chapters/07-inventory.html,
+  views/manual/search.json
+  README.md

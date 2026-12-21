@@ -420,6 +420,8 @@ $itemsJs = array_map(function ($r) use ($itemUnits, $taxRates, $adoptGroup, $fbM
         $row['group'] = true;
         $row['members'] = array_map(fn($m) => [(int)$m['id'], (float)$m['member_qty']], ItemGroups::members((int)$r['id']));
         $row['own'] = $adoptGroup && (float)$r['sales_price'] > 0;
+        // v50: the fixed prices typed for the group on the price levels count as they do for any item
+        $row['lvl'] = $adoptGroup;
         $row['price'] = ItemGroups::price((int)$r['id'], null);
         $tc = ItemGroups::taxCode($r);
         $row['tax'] = (float)($taxRates[$tc] ?? 0);
@@ -598,6 +600,8 @@ if ($fbMode) {
   // price of one base unit for the customer on the sale: a custom price of the level, else the level's percentage
   const priceOf = (it) => {
     const lv = levelOf();
+    // v50: an item group with a fixed price on the customer's level sells at it, as any item does
+    if (it.group && !it.own && it.lvl && lv && lv.custom && lv.custom[it.id] !== undefined) return Number(lv.custom[it.id]);
     // an item group without its own price: the items in it at the customer's prices
     if (it.group && !it.own) {
       let sum = 0;

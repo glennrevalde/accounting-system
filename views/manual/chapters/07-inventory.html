@@ -637,13 +637,15 @@
 <p>When a group is sold, its items are recorded at their own prices and the variance goes to the variance account. For example, GRP-WFH Work-from-Home Bundle has a laptop (39,990.00), a mouse (599.00) and a backpack (899.00): a consolidated price of 41,488.00. With a group price of 40,000.00, two bundles sold record sales of 79,980.00, 1,198.00 and 1,798.00 on the three items and a price variance of -2,976.00 (a debit to Item Group Price Variance), so the invoice is 80,000.00 before VAT.</p>
 <p><strong>Sold as a group</strong> at the foot of the form shows the groups sold this month and this fiscal year and their sales, with a link to <a href="manual.php?c=customers#pg-rpt-sales_item_group">Sales by Item Group</a>.</p>
 <h4 id="s-fields-price-levels">Fields: Price levels<a class="man-hash" href="#s-fields-price-levels" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
-<p>Shown for inventory parts, assemblies, non-inventory parts, services and other charges when price levels exist. There is one box for each active price level, ten as delivered (<strong>Wholesale</strong> −5%, <strong>VIP</strong> −10%, <strong>Retail Plus</strong> +5% and <strong>Price Level 4</strong> to <strong>Price Level 10</strong> at 0%), five to a row.</p>
+<p>Shown for inventory parts, assemblies, non-inventory parts, services, other charges and item groups when price levels exist. There is one box for each active price level, ten as delivered (<strong>Wholesale</strong> −5%, <strong>VIP</strong> −10%, <strong>Retail Plus</strong> +5% and <strong>Price Level 4</strong> to <strong>Price Level 10</strong> at 0%), five to a row.</p>
 <ul>
 <li>Beside each level name you see its percentage and the price it gives on the sales price, for example <strong>-5% = 854.05</strong>. The figure follows the sales price as you type it.</li>
 <li>Leave a box empty to use the level's percentage.</li>
 <li>Type a figure to fix the item's price on that level, whatever the percentage.</li>
 </ul>
 <p>Customers who have a price level get these prices on invoices, sales receipts and at the POS. Levels are renamed and their percentages changed with <strong>Rename price levels</strong> on <a href="#pg-inv-set_prices">Set Item Prices and Levels</a> or under <a href="manual.php?c=chart-of-accounts#pg-coa-lists">Terms, Tax Codes &amp; Other Lists</a> (both linked at the bottom of the section). To set many items at once, use Set Item Prices and Levels.</p>
+<p>On an <strong>item group</strong> the box works the same way, on the <strong>Group price</strong>: an empty box gives the level's percentage of the group price, a figure is the group's fixed price on that level. A group with no group price sells at the prices of its items, each at the customer's level, unless a figure is typed for the level. The level prices of a group are used while <strong>Adopt the Group Price in the Item Group</strong> is ticked (System Administration &gt; Company, Security &amp; Closing Date &gt; Inventory and POS); with it unticked, groups sell at the prices of their items.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/inv_items__group_levels.jpg" title="Click to enlarge"><img src="assets/manual/img/inv_items__group_levels.jpg" alt="The Price levels of the item group GRP-WFH: each level&#x27;s percentage of the group price of 40,000.00" width="1094" height="227" loading="lazy" decoding="async"></a><figcaption>The Price levels of the item group GRP-WFH: each level&#x27;s percentage of the group price of 40,000.00</figcaption></figure>
 <h4 id="s-buttons_2">Buttons<a class="man-hash" href="#s-buttons_2" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <ul>
 <li><strong>Save item:</strong> saves and keeps the item open.</li>
@@ -1760,7 +1762,7 @@
 <li>Users without the Create permission see blank lines in the <strong>Counted</strong> column instead of boxes.</li>
 </ul>
 <h2 id="pg-inv-change_prices">Change Item Prices<a class="man-hash" href="#pg-inv-change_prices" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
-<p>Change Item Prices raises or lowers the sales price of many items at once, by a percentage or an amount, or sets it from cost with a markup.</p>
+<p>Change Item Prices raises or lowers the sales price of many items at once, by a percentage or an amount, or sets it from cost with a markup. Item groups are listed too (<strong>Item type: Item groups</strong>): their price is the group price and their cost is the cost of their items. A group with no group price shows <strong>Items' prices</strong>; adjusting it leaves it so, while setting it from cost gives it a group price.</p>
 <p><strong>Where to find it:</strong> Inventory &gt; Change Item Prices. Also <strong>Change prices by percentage</strong> on Set Item Prices and Levels.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/inv_change_prices__main.jpg" title="Click to enlarge"><img src="assets/manual/img/inv_change_prices__main.jpg" alt="Change Item Prices with all item types listed" width="1094" height="1115" loading="lazy" decoding="async"></a><figcaption>Change Item Prices with all item types listed</figcaption></figure>
 <h4 id="s-fields_6">Fields<a class="man-hash" href="#s-fields_6" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
@@ -1840,7 +1842,7 @@
 <tbody>
 <tr>
 <td><strong>Item type</strong></td>
-<td>All types, or inventory parts, assemblies, non-inventory parts, services or other charges.</td>
+<td>All types, or inventory parts, assemblies, non-inventory parts, services, other charges or <strong>item groups</strong>.</td>
 </tr>
 <tr>
 <td><strong>Category</strong></td>
@@ -1871,6 +1873,16 @@
 <li>One column per active price level, in the order of the levels, with its percentage under the name (<strong>same as default</strong> for 0%). An empty box follows the level's percentage of the default price; the figure it would use is shown in grey. Type a figure to fix that item's price on that level; clear it to go back to the percentage. With all ten levels active the grid is wide: it scrolls sideways inside its card, and the item columns stay in view.</li>
 </ul>
 <p>The note above the grid reminds you: "Prices exclude tax unless your items are set up tax-inclusive."</p>
+<h4 id="s-set-prices-groups">Item groups<a class="man-hash" href="#s-set-prices-groups" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>Item groups are set on this grid just like inventory parts: choose <strong>Item type: Item groups</strong> (or <strong>All types</strong>). Under the code each group reads <strong>Item group</strong> with the number of items in it.</p>
+<ul>
+<li><strong>Cost:</strong> the cost of the items in the group (each item's average or standard cost times its quantity in the group).</li>
+<li><strong>Default price:</strong> the <strong>Group price</strong>. A group with no group price yet shows an empty box with the price it sells at in grey, the sum of its items' prices; typing a figure gives it a group price.</li>
+<li><strong>Price levels:</strong> an empty box follows the level's percentage of the group price; a figure is the group's fixed price on that level. For a group with no group price, the grey figure is its items' prices on that level.</li>
+<li><strong>Fill a column</strong> works on groups too; <strong>Cost plus a markup percentage</strong> uses the cost of the items in the group.</li>
+</ul>
+<p>Invoices, sales receipts, sales orders, estimates and the POS then give a customer with a price level the group's price on that level, as for any item. The <a href="manual.php?c=customers#pg-rpt-item_price_list">Item Price List</a> shows the groups too.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/inv_set_prices__groups.jpg" title="Click to enlarge"><img src="assets/manual/img/inv_set_prices__groups.jpg" alt="Set Item Prices and Levels for item groups: the group price, a fixed VIP price, and the other levels at their percentage" width="1094" height="629" loading="lazy" decoding="async"></a><figcaption>Set Item Prices and Levels for item groups: the group price, a fixed VIP price, and the other levels at their percentage</figcaption></figure><div class="man-callout man-note"><div class="man-callout-t"><i class="bi bi-info-circle"></i>Note</div><p>The group prices and level prices are used while <strong>Adopt the Group Price in the Item Group</strong> is ticked; with it unticked, groups sell at the prices of their items and the page says so above the grid.</p></div>
 <h4 id="s-fill-a-column">Fill a column<a class="man-hash" href="#s-fill-a-column" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <p>The box <strong>Fill a column</strong> writes figures into a whole column of the page in one go:</p>
 <div class="table-responsive man-table"><table class="table table-sm">

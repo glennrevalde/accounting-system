@@ -2,13 +2,14 @@
 declare(strict_types=1);
 
 $pageKey = 'inv.change_prices';
-$types = ['inventory' => 'Inventory parts', 'assembly' => 'Assemblies', 'non_inventory' => 'Non-inventory parts', 'service' => 'Services', 'other_charge' => 'Other charges'];
+// v50: item groups too (their price is the group price)
+$types = ['inventory' => 'Inventory parts', 'assembly' => 'Assemblies', 'non_inventory' => 'Non-inventory parts', 'service' => 'Services', 'other_charge' => 'Other charges', 'group' => 'Item groups'];
 $type = array_key_exists(g('type'), $types) ? g('type') : '';
 $catId = gint('category_id');
 $viewCosts = Access::viewCosts();
 
 $sql = "SELECT i.*, c.name AS category FROM items i LEFT JOIN item_categories c ON c.id = i.category_id
-         WHERE i.is_active = 1 AND i.item_type IN ('inventory','assembly','non_inventory','service','other_charge')";
+         WHERE i.is_active = 1 AND i.item_type IN ('inventory','assembly','non_inventory','service','other_charge','group')";
 $params = [];
 if ($type) {
     $sql .= ' AND i.item_type = :t';
@@ -20,10 +21,19 @@ if ($catId) {
 }
 $items = DB::all($sql . ' ORDER BY i.code', $params);
 
+/** The cost an item's price is marked up from: an item group's is its items' costs */
+function cp_cost(array $it): float
+{
+    if ($it['item_type'] === 'group') {
+        return ItemGroups::cost((int)$it['id']);
+    }
+    return in_array($it['item_type'], ['inventory', 'assembly'], true) && (float)$it['avg_cost'] > 0 ? (float)$it['avg_cost'] : (float)$it['cost'];
+}
+
 function new_price(array $it, string $basis, string $how, float $value, float $round): float
 {
     if ($basis === 'cost') {
-        $base = in_array($it['item_type'], ['inventory', 'assembly'], true) && (float)$it['avg_cost'] > 0 ? (float)$it['avg_cost'] : (float)$it['cost'];
+        $base = cp_cost($it);
         $price = $base * (1 + $value / 100);        // markup on cost
     } else {
         $base = (float)$it['sales_price'];
@@ -88,11 +98,11 @@ layout_start('Change Item Prices', ['actions' => page_link('rpt.item_price_list'
   <thead><tr><th><input type="checkbox" class="form-check-input" data-check-all=".cp-cb" checked></th><?php [$h1, $h2] = item_cols(); ?><th><?= h($h1) ?></th><th><?= h($h2) ?></th><th>Category</th><?= $viewCosts ? '<th class="num">Cost</th>' : '' ?><th class="num">Current price</th><th class="num">New price</th></tr></thead>
   <?php foreach ($items as $it): $np = new_price($it, $basis, $how, $value, $round); $sel = !is_post() || in_array((string)$it['id'], (array)($_POST['items'] ?? []), true); ?>
     <tr><td><input type="checkbox" class="form-check-input cp-cb" name="items[]" value="<?= (int)$it['id'] ?>" <?= $sel ? 'checked' : '' ?>></td><?php [$c1, $c2] = item_vals($it['code'], $it['name']); ?><td><?= h($c1) ?></td><td><?= h($c2) ?></td><td class="small"><?= h($it['category']) ?></td>
-      <?php if ($viewCosts): ?><td class="num"><?= money(in_array($it['item_type'], ['inventory', 'assembly'], true) && (float)$it['avg_cost'] > 0 ? $it['avg_cost'] : $it['cost']) ?></td><?php endif; ?>
-      <td class="num"><?= money($it['sales_price']) ?></td><td class="num <?= abs($np - (float)$it['sales_price']) > 0.004 ? 'fw-semibold text-primary' : '' ?>"><?= money($np) ?></td></tr>
+      <?php if ($viewCosts): ?><td class="num"><?= money(cp_cost($it)) ?></td><?php endif; ?>
+      <td class="num"><?= $it['item_type'] === 'group' && (float)$it['sales_price'] <= 0 ? '<span class="small text-muted" title="No group price: the group sells at the prices of its items">Items\' prices</span>' : money($it['sales_price']) ?></td><td class="num <?= abs($np - (float)$it['sales_price']) > 0.004 ? 'fw-semibold text-primary' : '' ?>"><?= money($np) ?></td></tr>
   <?php endforeach; ?>
 </table></div></div>
-<p class="small text-muted mt-2">Changing a price does not change the value of stock already on hand.</p>
+<p class="small text-muted mt-2">Changing a price does not change the value of stock already on hand. An item group's price is its group price; a group with no group price keeps selling at its items' prices when its price is adjusted, and gets a group price when it is set from cost.</p>
 </form>
 <?php
 layout_end();

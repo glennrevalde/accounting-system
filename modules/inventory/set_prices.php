@@ -10,6 +10,10 @@ declare(strict_types=1);
  * A price level cell left empty means "follow the level's percentage of the default price"; the
  * figure that would be used is shown in grey behind it. Typing a figure saves it as a fixed price
  * for that item on that level (a row in price_level_items).
+ *
+ * v50: item groups are set here too, just like an inventory part: the default price is the group price, and each
+ * price level takes its percentage of it or a fixed price for the group. A group with no group price sells at the
+ * prices of its items, so its empty boxes show those (on each level, the items' prices on that level).
  */
 
 $pageKey = 'inv.set_prices';
@@ -17,7 +21,7 @@ $canSave = Access::can($pageKey, 'create') || Access::can($pageKey, 'edit');
 $viewCosts = Access::viewCosts();
 
 $types = ['inventory' => 'Inventory parts', 'assembly' => 'Assemblies', 'non_inventory' => 'Non-inventory parts',
-    'service' => 'Services', 'other_charge' => 'Other charges'];
+    'service' => 'Services', 'other_charge' => 'Other charges', 'group' => 'Item groups'];
 $type = array_key_exists((string)g('type'), $types) ? (string)g('type') : '';
 $catId = gint('category_id');
 $find = trim((string)g('find'));
@@ -26,7 +30,7 @@ $showInactive = g('inactive') === '1';
 $levels = DB::all('SELECT * FROM price_levels WHERE is_active = 1 ORDER BY id');
 
 // ------------------------------------------------------------------ the items on the page
-$where = "i.item_type IN ('inventory','assembly','non_inventory','service','other_charge')";
+$where = "i.item_type IN ('inventory','assembly','non_inventory','service','other_charge','group')";
 $params = [];
 if (!$showInactive) {
     $where .= ' AND i.is_active = 1';
@@ -66,6 +70,25 @@ if ($ids) {
     }
 }
 
+// v50: item groups: how many items each has, and for a group with no group price of its own the prices it sells at
+// (its items at their prices: the standard ones, and on each level the items' prices on that level)
+$groupInfo = [];
+foreach ($items as $it) {
+    if ($it['item_type'] !== 'group') {
+        continue;
+    }
+    $gid = (int)$it['id'];
+    $info = ['n' => count(ItemGroups::members($gid)), 'cons' => null, 'lv' => []];
+    if ((float)$it['sales_price'] <= 0) {
+        $info['cons'] = ItemGroups::consolidatedAtLevel($gid, null);
+        foreach ($levels as $lv) {
+            $info['lv'][(int)$lv['id']] = ItemGroups::consolidatedAtLevel($gid, (int)$lv['id']);
+        }
+    }
+    $groupInfo[$gid] = $info;
+}
+$adoptGroup = ItemGroups::adopt();
+
 function sp_level_price(float $base, array $level): float
 {
     return r2($base * (1 + (float)$level['adjust_pct'] / 100));
@@ -73,6 +96,9 @@ function sp_level_price(float $base, array $level): float
 
 function sp_cost(array $it): float
 {
+    if ($it['item_type'] === 'group') {
+        return ItemGroups::cost((int)$it['id']);
+    }
     return in_array($it['item_type'], ['inventory', 'assembly'], true) && (float)$it['avg_cost'] > 0
         ? (float)$it['avg_cost'] : (float)$it['cost'];
 }
@@ -220,7 +246,7 @@ layout_start('Set Item Prices and Levels', ['actions' =>
 ?>
 <p class="text-muted">Set the default selling price and every price level for as many items as you like, then save once.
   Leave a price level empty to let it follow its own percentage of the default price; the figure it would use is shown in grey.
-  Type a figure to fix that item's price on that level.</p>
+  Type a figure to fix that item's price on that level. Item groups are set the same way: their default price is the group price.</p>
 
 <form method="get" class="row g-2 mb-3 filters"><input type="hidden" name="p" value="<?= h($pageKey) ?>">
   <?= select_field('type', 'Item type', $types, $type, ['blank' => 'All types', 'class' => 'col-md-2', 'extra' => 'data-autosubmit']) ?>
@@ -234,6 +260,10 @@ layout_start('Set Item Prices and Levels', ['actions' =>
   </div>
 </form>
 
+<?php if ($groupInfo && !$adoptGroup): ?>
+<div class="alert alert-light border small"><strong>Adopt the Group Price</strong> is off (System Administration &gt; Company, Security &amp; Closing Date &gt; Inventory and POS), so item groups sell at the prices of their items.
+  The group prices and price level figures typed here are kept and used once it is switched on.</div>
+<?php endif; ?>
 <?php if (!$levels): ?>
 <div class="alert alert-warning">No price levels are set up yet. Add them in <?= page_link('coa.lists', ['tab' => 'price_levels'], 'the Price Level list', 'btn-link p-0 align-baseline') ?> first.</div>
 <?php endif; ?>
@@ -320,20 +350,23 @@ layout_start('Set Item Prices and Levels', ['actions' =>
     <?php if (!$items): ?>
       <tr><td colspan="<?= 4 + ($viewCosts ? 1 : 0) + count($levels) ?>" class="text-center text-muted py-4">No items match what you asked for.</td></tr>
     <?php endif; ?>
-    <?php foreach ($items as $it): $id = (int)$it['id']; [$c1, $c2] = item_vals($it['code'], $it['name']); ?>
-      <tr data-item="<?= $id ?>" data-cost="<?= h((string)sp_cost($it)) ?>">
-        <td class="text-nowrap"><?= h($c1) ?><?= $it['is_active'] ? '' : ' ' . badge('inactive', 'secondary') ?></td>
+    <?php foreach ($items as $it): $id = (int)$it['id']; [$c1, $c2] = item_vals($it['code'], $it['name']);
+        $gi = $groupInfo[$id] ?? null; $noOwn = $gi && $gi['cons'] !== null; ?>
+      <tr data-item="<?= $id ?>" data-cost="<?= h((string)sp_cost($it)) ?>"<?= $gi ? ' class="sp-group"' : '' ?>>
+        <td class="text-nowrap"><?= h($c1) ?><?= $it['is_active'] ? '' : ' ' . badge('inactive', 'secondary') ?>
+          <?php if ($gi): ?><div class="sp-group-note">Item group, <?= (int)$gi['n'] ?> item<?= $gi['n'] === 1 ? '' : 's' ?><?= $noOwn ? ', no group price yet' : '' ?></div><?php endif; ?></td>
         <td><?= h($c2) ?></td>
         <td class="small text-muted"><?= h((string)$it['category']) ?></td>
         <?php if ($viewCosts): ?><td class="num small"><?= money(sp_cost($it)) ?></td><?php endif; ?>
         <td><input class="form-control form-control-sm num price-default" type="text" inputmode="decimal"
-                   name="price[<?= $id ?>]" value="<?= h(number_format((float)$it['sales_price'], 2, '.', '')) ?>"
-                   data-item="<?= $id ?>" autocomplete="off"></td>
-        <?php foreach ($levels as $lv): $lid = (int)$lv['id']; $c = $custom[$id][$lid] ?? null; ?>
+                   name="price[<?= $id ?>]" value="<?= $noOwn ? '' : h(number_format((float)$it['sales_price'], 2, '.', '')) ?>"
+                   data-item="<?= $id ?>" data-orig="<?= h(number_format((float)$it['sales_price'], 2, '.', '')) ?>" autocomplete="off"<?= $noOwn ? ' data-cons="' . h(number_format($gi['cons'], 2, '.', '')) . '" placeholder="' . h(number_format($gi['cons'], 2, '.', '')) . '" title="No group price: the group sells at the prices of its items (' . h(money($gi['cons'])) . '). Type a group price to set one."' : '' ?>></td>
+        <?php foreach ($levels as $lv): $lid = (int)$lv['id']; $c = $custom[$id][$lid] ?? null;
+            $ph = $noOwn ? $gi['lv'][$lid] : sp_level_price((float)$it['sales_price'], $lv); ?>
           <td><input class="form-control form-control-sm num price-level" type="text" inputmode="decimal"
                      name="level[<?= $id ?>][<?= $lid ?>]" value="<?= $c === null ? '' : h(number_format($c, 2, '.', '')) ?>"
                      data-item="<?= $id ?>" data-level="<?= $lid ?>" data-adjust="<?= h((string)(float)$lv['adjust_pct']) ?>"
-                     placeholder="<?= h(number_format(sp_level_price((float)$it['sales_price'], $lv), 2, '.', '')) ?>"
+                     placeholder="<?= h(number_format($ph, 2, '.', '')) ?>"<?= $noOwn ? ' data-cons="' . h(number_format($gi['lv'][$lid], 2, '.', '')) . '"' : '' ?>
                      autocomplete="off"></td>
         <?php endforeach; ?>
       </tr>
@@ -372,10 +405,14 @@ layout_start('Set Item Prices and Levels', ['actions' =>
   function show(v) { return (Math.round(v * 100) / 100).toFixed(2); }
 
   // the grey figure behind an empty price level box follows the default price as it is typed
+  // v50: an item group with no group price (its default box empty) sells at its items' prices: the grey figures are those
+  function ownPrice(row) { var d = row.querySelector('.price-default'); return d.value.trim() !== '' || d.dataset.cons === undefined; }
+  // an emptied default box keeps the price the item has (nothing is saved for it), so the levels go on from that
+  function baseOf(row) { var d = row.querySelector('.price-default'); return d.value.trim() !== '' ? num(d.value) : (d.dataset.cons !== undefined ? num(d.dataset.cons) : num(d.dataset.orig)); }
   function refresh(row) {
-    var base = num(row.querySelector('.price-default').value);
+    var base = baseOf(row), own = ownPrice(row);
     row.querySelectorAll('.price-level').forEach(function (box) {
-      box.placeholder = show(base * (1 + num(box.dataset.adjust) / 100));
+      box.placeholder = own || box.dataset.cons === undefined ? show(base * (1 + num(box.dataset.adjust) / 100)) : box.dataset.cons;
     });
   }
   form.addEventListener('input', function (e) {
@@ -403,10 +440,12 @@ layout_start('Set Item Prices and Levels', ['actions' =>
       var box = col === 'price' ? def : row.querySelector('.price-level[data-level="' + col + '"]');
       if (!box) { return; }
       if (how === 'clear') { box.value = ''; refresh(row); return; }
-      var base = num(def.value);
+      var base = baseOf(row);
       var out;
       if (how === 'level') {
         if (col === 'price') { return; }
+        // a group with no group price follows its items' prices on the level: nothing to type
+        if (!ownPrice(row)) { box.value = ''; refresh(row); return; }
         out = base * (1 + num(box.dataset.adjust) / 100);
       } else if (how === 'pct') {
         out = base * (1 + value / 100);

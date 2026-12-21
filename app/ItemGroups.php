@@ -64,11 +64,28 @@ final class ItemGroups
     /** The items of the group at their own prices (the customer's price level included): the consolidated price */
     public static function consolidated(int $groupId, ?int $customerId = null): float
     {
+        return self::consolidatedAtLevel($groupId, Lookup::customerLevel($customerId));
+    }
+
+    /** v50: the consolidated price on a price level (null: the standard prices of the items) */
+    public static function consolidatedAtLevel(int $groupId, ?int $levelId): float
+    {
         $sum = 0.0;
         foreach (self::members($groupId) as $m) {
-            $sum += r2((float)$m['member_qty'] * Lookup::priceFor((int)$m['id'], $customerId));
+            $sum += r2((float)$m['member_qty'] * Lookup::priceAtLevel((int)$m['id'], $levelId));
         }
         return r2($sum);
+    }
+
+    /** v50: the cost of one group, the items of the group at their average (or standard) cost */
+    public static function cost(int $groupId): float
+    {
+        $sum = 0.0;
+        foreach (self::members($groupId) as $m) {
+            $c = in_array($m['item_type'], ['inventory', 'assembly'], true) && (float)$m['avg_cost'] > 0 ? (float)$m['avg_cost'] : (float)$m['cost'];
+            $sum += (float)$m['member_qty'] * $c;
+        }
+        return round($sum, 4);
     }
 
     /**
@@ -77,12 +94,28 @@ final class ItemGroups
      */
     public static function price(int $groupId, ?int $customerId = null): float
     {
+        return self::priceAtLevel($groupId, Lookup::customerLevel($customerId));
+    }
+
+    /**
+     * v50: the price of one group on a price level, as an inventory part's: with "Adopt the Group Price" on, the fixed
+     * price typed for the group on the level (Set Item Prices and Levels, or the group's own form), else the level's
+     * percentage of the group price; a group with no group price and no fixed price sells at its items' prices.
+     */
+    public static function priceAtLevel(int $groupId, ?int $levelId): float
+    {
         $g = DB::row('SELECT sales_price FROM items WHERE id = :i', ['i' => $groupId]);
         $own = (float)($g['sales_price'] ?? 0);
-        if (self::adopt() && $own > 0) {
-            return Lookup::levelPrice($groupId, $own, $customerId);
+        if (self::adopt()) {
+            $custom = Lookup::levelCustom($groupId, $levelId);
+            if ($custom !== null) {
+                return $custom;
+            }
+            if ($own > 0) {
+                return Lookup::levelPriceById($groupId, $own, $levelId);
+            }
         }
-        return self::consolidated($groupId, $customerId);
+        return self::consolidatedAtLevel($groupId, $levelId);
     }
 
     /** The account the price variance of a group goes to */
