@@ -8,6 +8,20 @@ declare(strict_types=1);
  */
 final class Approval
 {
+    /** v52: pages whose approve right also counts on another page (the FB POS is the POS Register with another screen) */
+    private const ALSO = ['pos.fb' => ['pos.register']];
+
+    /** May this user (default: the one logged in) approve on the page? */
+    public static function may(string $pageKey, ?int $userId = null): bool
+    {
+        foreach (array_merge([$pageKey], self::ALSO[$pageKey] ?? []) as $k) {
+            if (Access::can($k, 'approve', $userId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Returns the approver's user row, or null when no approval is needed. */
     public static function check(string $pageKey, bool $required, string $what): ?array
     {
@@ -16,7 +30,7 @@ final class Approval
             return null;
         }
         // a user who can approve on this page approves their own action
-        if (Access::can($pageKey, 'approve')) {
+        if (self::may($pageKey)) {
             return Auth::user();
         }
         // a one-time approval code from a supervisor who is not at the counter
@@ -47,7 +61,7 @@ final class Approval
         if ((int)$u['id'] === Auth::id()) {
             fail('You cannot approve your own transaction.');
         }
-        if (!Access::can($pageKey, 'approve', (int)$u['id'])) {
+        if (!self::may($pageKey, (int)$u['id'])) {
             $GLOBALS['NEEDS_APPROVAL'] = $what;
             fail($u['username'] . ' is not allowed to approve on this page.');
         }
@@ -84,7 +98,7 @@ final class Approval
             return null;
         }
         $u = DB::row("SELECT * FROM users WHERE id = :id AND status = 'active' AND approval_status = 'approved'", ['id' => $c['user_id']]);
-        if (!$u || (int)$u['id'] === Auth::id() || !Access::can($pageKey, 'approve', (int)$u['id'])) {
+        if (!$u || (int)$u['id'] === Auth::id() || !self::may($pageKey, (int)$u['id'])) {
             return null;
         }
         $GLOBALS['APPROVAL_GIVEN'] = $c;

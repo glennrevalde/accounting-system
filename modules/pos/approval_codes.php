@@ -73,7 +73,8 @@ if ($fresh && (int)$fresh['issued_by'] !== Auth::id()) {
 $users = DB::pairs("SELECT id, CONCAT(full_name, ' (', username, ')') FROM users WHERE status = 'active' AND is_platform = 0 AND id <> " . (int)Auth::id() . ' ORDER BY full_name');
 
 $stateLabel = ['open' => 'Open', 'used' => 'Used', 'expired' => 'Expired', 'cancelled' => 'Cancelled'];
-layout_start('Approval Codes', ['actions' => page_link('pos.register', [], 'POS Register', 'btn-outline-secondary', 'cart')]);
+layout_start('Approval Codes', ['actions' => page_link('pos.register', [], 'POS Register', 'btn-outline-secondary', 'cart')
+    . (FbPos::ready() ? ' ' . page_link('pos.fb', [], 'FB POS', 'btn-outline-secondary', 'cup-hot') : '')]);
 ?>
 <div class="row g-3">
   <div class="col-xl-4">

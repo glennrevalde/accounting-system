@@ -47,6 +47,10 @@ function igs_where(array $f, array $types, array &$p): string
         $w .= ' AND g.created_by = :igu';
         $p['igu'] = (int)$f['user_id'];
     }
+    // v52: the POS reports' Register drop-down (POS Register or FB POS)
+    if (!empty($f['register'])) {
+        $w .= Pos::screenSql((string)$f['register'], 't', $p, 'igscr');
+    }
     if (!empty($f['class_id']) && Classes::ready()) {
         if ((int)$f['class_id'] === Classes::UNCLASSIFIED) {
             $w .= ' AND g.class_id IS NULL';
@@ -115,7 +119,7 @@ function igs_report(array $f, array $types, string $scope): array
             '_links' => ['group' => Report::link('inv.items', ['a' => 'edit', 'id' => $gid]),
                 'amount' => Report::link($scope === 'pos' ? 'rpt.pos_sales_item_group' : 'rpt.sales_item_group', array_filter([
                     'dates' => 'custom', 'from' => $f['from'], 'to' => $f['to'], 'group_id' => $gid, 'show_txns' => '1',
-                    'site_id' => $f['site_id'] ?? null, 'customer_id' => $f['customer_id'] ?? null, 'terminal_id' => $f['terminal_id'] ?? null, 'user_id' => $f['user_id'] ?? null,
+                    'site_id' => $f['site_id'] ?? null, 'customer_id' => $f['customer_id'] ?? null, 'terminal_id' => $f['terminal_id'] ?? null, 'user_id' => $f['user_id'] ?? null, 'register' => $f['register'] ?? null,
                 ]))],
             '_class' => $nested ? 'group-row' : '',
         ];
@@ -187,7 +191,7 @@ Report::define('pos_sales_item_group', [
     'filters' => ['range', 'terminal', 'site', 'cashier'],
     'sort_by' => ['qty' => 'Qty', 'amount' => 'Total'],
     'default_dates' => 'today',
-    'extra_filters' => ['group_id' => ['Item group', fn() => igs_groups()]],
+    'extra_filters' => ['group_id' => ['Item group', fn() => igs_groups()], 'register' => ['Register', fn() => Pos::SCREENS, 'All registers']],
     'checks' => ['show_items' => 'Show the individual item details', 'show_txns' => 'Show the transactions'],
     'run' => fn(array $f) => igs_report($f, ['pos_sale', 'pos_return'], 'pos'),
 ]);

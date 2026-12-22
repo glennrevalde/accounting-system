@@ -126,7 +126,7 @@ final class ApprovalCode
         if (!$sup || $sup['status'] !== 'active') {
             fail('The supervisor who issued that code is no longer active.');
         }
-        if (!Access::can($pageKey, 'approve', (int)$sup['id'])) {
+        if (!Approval::may($pageKey, (int)$sup['id'])) {
             fail($sup['username'] . ' is not allowed to approve on this page, so their code cannot be used here.');
         }
         DB::update('approval_codes', [
@@ -172,7 +172,7 @@ final class ApprovalCode
     /** Pages on which an approval can be asked for (the ones that show the Supervisor approval box) */
     public static function pages(): array
     {
-        $keys = ['pos.register', 'pos.receipts', 'pos.shifts', 'cust.invoices', 'cust.sales_receipts', 'cust.estimates', 'cust.sales_orders', 'cust.credit_memos',
+        $keys = ['pos.register', 'pos.fb', 'pos.receipts', 'pos.shifts', 'cust.invoices', 'cust.sales_receipts', 'cust.estimates', 'cust.sales_orders', 'cust.credit_memos',
             'cust.batch_invoices', 'bank.write_checks', 'bank.cash_voucher', 'vend.pay_bills', 'inv.adjust', 'inv.physical_count', 'inv.process', 'fa.maintenance'];
         $out = [];
         foreach ($keys as $k) {

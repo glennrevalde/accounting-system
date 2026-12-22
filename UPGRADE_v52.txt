@@ -1,0 +1,93 @@
+G-SMaRT Accounting - version 52 (2027-04-15)
+=============================================
+
+This package holds only the files that were added or changed since version 51.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+Run database/migrations/2027_04_15_fb_pos_reports.sql once (phpMyAdmin:
+Import; Navicat: Execute SQL File). It is written for MySQL 5.5 and is safe
+to run a second time. It:
+ - adds the column transactions.pos_screen, the register a counter
+   transaction was entered on ('register' = POS Register, 'fb' = FB POS);
+ - marks the counter transactions already recorded: a POS sale or a charge at
+   the counter on which every item is ticked "Show on the FB POS" (an item
+   group by the group itself) is marked FB POS, a return takes the mark of the
+   sale it returns, every other one is marked POS Register. Earlier versions
+   did not record the screen, so this is the best the items can tell; sales
+   made from now on are marked by the screen they are entered on;
+ - adds the report Point of Sale > Reports > FB POS Sales by Item & Item Group
+   for the roles that may open POS Sales by Item Group.
+Nothing is deleted and no amount, quantity or posting changes. Until it is run,
+the system stops after log-in with a page that names the file.
+Press Ctrl+F5 once in the browser (the style sheet changed).
+
+1. FB POS in the Approval Codes
+-------------------------------
+ - "On which page" on Point of Sale > Approval Codes now lists FB POS.
+ - Approvals on the FB POS are asked on the FB POS page itself. A supervisor
+   whose role may Approve on the FB POS, or on the POS Register (as before),
+   approves there with their password, or with a code generated for the FB POS
+   or for "Any page where I may approve".
+ - A code for the POS Register is refused on the FB POS, and a code for the
+   FB POS on the POS Register: "That approval code is for POS Register, not for
+   this page." The code stays open.
+ - The Approval Codes page bar has an FB POS button beside POS Register.
+
+2. FB POS transactions in the POS reports, for every cashier
+------------------------------------------------------------
+Sales on the POS Register and on the FB POS are counted together in every POS
+report, for every cashier. Each sale now also keeps the register it was
+entered on, so the reports show both:
+ - A "Register" drop-down (All registers, POS Register, FB POS) on POS Sales by
+   Transaction No., by Item, by Item Group, by Category, by Cashier & Payment
+   Method, by Payment Method, by Hour, the POS Daily Sales Summary, the POS
+   Discount Log and the POS Void and Refund Log. The report heading names the
+   register chosen.
+ - POS Sales by Transaction No. (detail): a Register column.
+ - POS Sales by Cashier & Payment Method: under each cashier, a POS Register
+   line and an FB POS line with their receipts, quantity, discounts, net
+   sales, cost and margin (when the FB POS sold anything in the period).
+ - POS Daily Sales Summary: a line per register for each day and terminal,
+   with a Register column (when the FB POS sold anything in the period).
+ - POS Receipts, Returns & Voids: the register under the type of each receipt,
+   and a Register filter.
+The readings, Ending Inventory - POS Cashier and the Cash Count Sheet belong to
+a shift, so they always cover both registers.
+
+3. New report: FB POS Sales by Item & Item Group
+------------------------------------------------
+Point of Sale > Reports > FB POS Sales by Item & Item Group: what each cashier
+entered on the FB POS, one block per cashier: the item groups sold as groups
+(Item group: number of groups, average price, discounts, net sales, cost,
+margin), then the items sold on their own (Item), the cashier's total, and the
+TOTAL of every cashier. FB POS sales less the returns of FB POS sales, net of
+VAT. Filters: Dates (Today), Site, Terminal, Cashier; "Show the items of each
+item group" lists the items and the price variance under each group. A group
+or an item opens its receipts.
+
+Files
+-----
+New:
+  database/migrations/2027_04_15_fb_pos_reports.sql
+  assets/manual/img/pos_approval_codes__fb.jpg,
+  rpt_pos_fb_sales_item_group__report.jpg,
+  rpt_pos_sales_cashier__registers.jpg      User's Manual pictures
+  UPGRADE_v52.txt
+Changed:
+  app/Pos.php                               the register of a counter sale
+  app/Approval.php, app/ApprovalCode.php    FB POS approvals and codes
+  app/Report.php                            sales lines by register
+  app/reports/pos.php, app/reports/item_groups.php   POS reports, new report
+  app/registry.php, app/Schema.php          the new report page, the migration
+  modules/pos/register.php                  sales marked, FB POS approvals
+  modules/pos/receipts.php                  Register filter, returns marked
+  modules/pos/approval_codes.php            FB POS button
+  assets/css/app.css
+  database/schema.sql, database/accounting_system.sql,
+  database/accounting_system_clean.sql      new installs include the update
+  views/manual/chapters/08-point-of-sale.html, views/manual/manual.json,
+  views/manual/search.json
+  README.md

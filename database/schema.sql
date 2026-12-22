@@ -644,6 +644,7 @@ CREATE TABLE transactions (
   progress_pct       DECIMAL(6,2) NULL,                   -- progress invoicing
   source_txn_id      BIGINT UNSIGNED NULL,                -- converted from / refund of
   terminal_id        INT UNSIGNED NULL,
+  pos_screen         VARCHAR(10)  NULL,                   -- v52: register = POS Register, fb = FB POS
   pos_shift_id       INT UNSIGNED NULL,
   receipt_no         VARCHAR(30)  NULL,
   amount_tendered    DECIMAL(15,2) NOT NULL DEFAULT 0,

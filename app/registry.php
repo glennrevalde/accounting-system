@@ -202,6 +202,7 @@ return [
         'rpt.pos_sales_txn'      => ['pos', 'POS Sales by Transaction No. (detail)', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_txn'], 1],
         'rpt.pos_sales_item'     => ['pos', 'POS Sales by Item', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_item'], 1],
         'rpt.pos_sales_item_group' => ['pos', 'POS Sales by Item Group', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_item_group'], 1],
+        'rpt.pos_fb_sales_item_group' => ['pos', 'FB POS Sales by Item & Item Group', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_fb_sales_item_group'], 1],
         'rpt.pos_sales_category' => ['pos', 'POS Sales by Category', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_category'], 1],
         'rpt.pos_sales_cashier'  => ['pos', 'POS Sales by Cashier & Payment Method', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_cashier'], 1],
         // folded into the report above; kept so memorized reports and saved links still open

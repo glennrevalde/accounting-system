@@ -2675,3 +2675,12 @@ tr.gv-stock-row td:first-child { box-shadow: inset 3px 0 0 #e0a030; }
   .item-save-bar .item-del-why { flex-basis: 100%; }
   .item-bulk-bar .btn-danger { margin-left: 0 !important; flex: 1 1 100%; }
 }
+
+/* v52: the register a POS receipt was entered on (POS Register or FB POS) */
+.rcpt-table .rc-reg { font-size: .78rem; color: var(--ink-soft, #6b7684); line-height: 1.2; }
+.report-table tr.reg-row td { color: #3d4a5c; }
+.report-table tr.reg-row td:nth-child(2) { color: var(--ink-soft, #6b7684); }
+@media (max-width: 575.98px) {
+  .rcpt-table .rc-type .rc-reg { display: inline; }
+  .rcpt-table .rc-type .rc-reg::before { content: ", "; }
+}

@@ -123,7 +123,7 @@ if ($a === 'return') {
                 'source_txn_id' => $sale['id'], 'status' => 'suspended',
                 'receipt_no' => Pos::nextReceipt((int)$terminal['id']), 'memo' => 'Return of ' . $sale['receipt_no'] . ': ' . p('reason'),
                 'approved_by' => $approver['id'] ?? null,
-            ], $rows, null, ['reason' => p('reason'), 'approved_by' => $approver['username'] ?? null, 'audit_action' => 'start']);
+            ] + Pos::screenTag($sale['pos_screen'] ?? 'register'), $rows, null, ['reason' => p('reason'), 'approved_by' => $approver['username'] ?? null, 'audit_action' => 'start']);
             DB::insert('pos_tenders', ['txn_id' => $rid, 'payment_method_id' => $methodId, 'amount' => $total, 'reference' => 'Refund']);
             $saved = Txn::load($rid);
             return Txn::save('pos_return', ['txn_date' => $saved['txn_date'], 'status' => 'completed'], array_map(fn($l) => array_intersect_key($l, array_flip([
@@ -187,6 +187,8 @@ $fromDt = str_replace('T', ' ', $from) . ':00';
 $toDt = str_replace('T', ' ', $to) . ':59';
 $termId = gint('terminal_id');
 $cashierId = gint('cashier_id');
+// v52: POS Register and FB POS receipts are listed together; one register can be chosen
+$screen = Pos::screenReady() && isset(Pos::SCREENS[(string)g('register')]) ? (string)g('register') : '';
 $cashiers = DB::pairs("SELECT u.id, COALESCE(NULLIF(u.full_name, ''), u.username) FROM users u
                         WHERE EXISTS (SELECT 1 FROM pos_shifts s WHERE s.cashier_id = u.id)
                            OR EXISTS (SELECT 1 FROM transactions t WHERE t.created_by = u.id AND t.txn_type IN ('pos_sale','pos_return'))
@@ -235,6 +237,7 @@ if ($cashierId) {
     $where .= ' AND t.created_by = :cu';
     $params['cu'] = $cashierId;
 }
+$where .= Pos::screenSql($screen, 't', $params);
 [$sf, $sp] = Access::siteFilter('t.site_id');
 $rows = DB::all("SELECT t.*, pt.name AS terminal, u.username, COALESCE(NULLIF(u.full_name, ''), u.username) AS cashier, c.name AS customer FROM transactions t
                    LEFT JOIN pos_terminals pt ON pt.id = t.terminal_id LEFT JOIN users u ON u.id = t.created_by LEFT JOIN customers c ON c.id = t.customer_id"
@@ -254,9 +257,10 @@ layout_start('POS Receipts, Returns & Voids', ['actions' => page_link('pos.regis
     <div class="col-12 col-sm-6 col-lg-auto"><label class="form-label" for="rcFrom">From date and time</label><input class="form-control form-control-sm" type="datetime-local" id="rcFrom" name="from" value="<?= h($from) ?>"></div>
     <div class="col-12 col-sm-6 col-lg-auto"><label class="form-label" for="rcTo">To date and time</label><input class="form-control form-control-sm" type="datetime-local" id="rcTo" name="to" value="<?= h($to) ?>"></div>
     <div class="col-6 col-lg-auto"><label class="form-label" for="rcTerm">Terminal</label><select class="form-select form-select-sm" name="terminal_id" id="rcTerm" data-no-combo><?= options(DB::pairs('SELECT id, name FROM pos_terminals ORDER BY code'), $termId, 'All') ?></select></div>
+    <?php if (Pos::screenReady()): ?><div class="col-6 col-lg-auto"><label class="form-label" for="rcReg">Register</label><select class="form-select form-select-sm" name="register" id="rcReg" data-no-combo><?= options(Pos::SCREENS, $screen, 'All registers') ?></select></div><?php endif; ?>
     <div class="col-6 col-lg-auto"><label class="form-label" for="rcCashier">Cashier</label><select class="form-select form-select-sm" name="cashier_id" id="rcCashier" style="min-width:170px"><?= options($cashiers, $cashierId, 'All cashiers') ?></select></div>
     <div class="col-12 col-lg-auto d-flex gap-2"><button class="btn btn-sm btn-primary flex-fill"><i class="bi bi-funnel"></i> Filter</button>
-      <?php if ($cashierId || $termId || g('from') !== '' || g('to') !== ''): ?><a class="btn btn-sm btn-outline-secondary" href="<?= h(url($pageKey)) ?>">Today</a><?php endif; ?></div>
+      <?php if ($cashierId || $termId || $screen !== '' || g('from') !== '' || g('to') !== ''): ?><a class="btn btn-sm btn-outline-secondary" href="<?= h(url($pageKey)) ?>">Today</a><?php endif; ?></div>
   </div>
   <div class="small text-muted mt-2" id="rcSpanNote"><?= $cashierId ? 'Cashier ' . h($cashiers[$cashierId] ?? '') . ', ' : '' ?><?= h(fdatetime($fromDt)) ?> to <?= h(fdatetime($toDt)) ?>. Choosing a cashier sets the dates and times to the shifts the cashier worked in on these days.</div>
 </form>
@@ -266,7 +270,7 @@ layout_start('POS Receipts, Returns & Voids', ['actions' => page_link('pos.regis
   <?php foreach ($rows as $r): ?>
     <tr class="<?= (int)$r['is_voided'] ? 'text-muted text-decoration-line-through' : '' ?>">
       <td class="text-nowrap rc-time"><?= h(fdatetime($r['created_at'])) ?></td><td class="rc-no"><a href="<?= h(url($pageKey, ['a' => 'view', 'id' => $r['id']])) ?>"><?= h($r['receipt_no'] ?: $r['txn_no']) ?></a></td>
-      <td class="rc-type"><?= h(Txn::label($r['txn_type'])) ?></td><td class="rc-term"><?= h($r['terminal']) ?></td><td class="rc-cash"><?= h($r['cashier']) ?></td><td class="rc-cust"><?= h($r['customer']) ?></td>
+      <td class="rc-type"><?= h(Txn::label($r['txn_type'])) ?><?= Pos::screenReady() ? '<div class="rc-reg">' . h(Pos::screenName($r['pos_screen'] ?? null)) . '</div>' : '' ?></td><td class="rc-term"><?= h($r['terminal']) ?></td><td class="rc-cash"><?= h($r['cashier']) ?></td><td class="rc-cust"><?= h($r['customer']) ?></td>
       <td class="num rc-tot"><?= money($r['txn_type'] === 'pos_return' ? -$r['total'] : $r['total']) ?></td><td class="rc-st"><?= status_badge((int)$r['is_voided'] ? 'void' : $r['status']) ?></td>
       <td class="text-nowrap rc-act"><a class="btn btn-sm btn-outline-secondary" href="<?= h(url('pos.register', ['a' => 'receipt', 'id' => $r['id'], 'reprint' => 1])) ?>">Reprint</a>
         <?php if ($r['txn_type'] === 'pos_sale' && !(int)$r['is_voided'] && Access::can($pageKey, 'create')): ?><a class="btn btn-sm btn-outline-warning" href="<?= h(url($pageKey, ['a' => 'return', 'id' => $r['id']])) ?>">Return</a><?php endif; ?></td></tr>
@@ -291,7 +295,7 @@ layout_start('POS Receipts, Returns & Voids', ['actions' => page_link('pos.regis
   // choosing a cashier: the dates and times become the shifts the cashier worked in, then the list is shown
   sel.addEventListener('change', function () {
     if (!sel.value) { f.submit(); return; }
-    var q = '&cashier_id=' + encodeURIComponent(sel.value) + '&terminal_id=' + encodeURIComponent(f.terminal_id.value)
+    var q = '&cashier_id=' + encodeURIComponent(sel.value) + '&terminal_id=' + encodeURIComponent(f.terminal_id.value) + (f.register ? '&register=' + encodeURIComponent(f.register.value) : '')
       + '&from=' + encodeURIComponent(f.from.value) + '&to=' + encodeURIComponent(f.to.value);
     var note = document.getElementById('rcSpanNote');
     if (note) { note.textContent = 'Finding the shifts of the cashier...'; }

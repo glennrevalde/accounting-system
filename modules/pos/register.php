@@ -4,7 +4,8 @@ declare(strict_types=1);
 require_once APP_ROOT . '/modules/txn/_common.php';
 
 // v35: the FB POS (modules/pos/fb.php) is this register with a food and beverage screen: same selling, shifts,
-// payment methods, receipts and reports. Approvals stay those of the POS Register (its approval codes too).
+// payment methods, receipts and reports. v52: approvals are asked on the FB POS page (pos.fb), so a supervisor can
+// generate an approval code for it; whoever may approve on the POS Register may still approve on the FB POS.
 $fbMode = ($POS_MODE ?? '') === 'fb' && FbPos::ready();
 $pageKey = $fbMode ? 'pos.fb' : 'pos.register';
 $a = g('a');
@@ -153,7 +154,7 @@ if (is_post()) {
             'customer_id' => $customerId,
             // a walk-in customer can still be named on the receipt
             'payee_name' => $customerId ? null : (mb_substr(trim((string)p('walkin_name')), 0, 120) ?: null),
-        ];
+        ] + Pos::screenTag($fbMode ? 'fb' : 'register');   // v52: the register the sale was entered on
         if (Classes::ready()) {
             $base['class_id'] = array_key_exists('class_id', $_POST)
                 ? Classes::posted()
@@ -211,7 +212,7 @@ if (is_post()) {
         }
         unset($l);
         $need = price_checks($lines, $customerId);
-        $approver = Approval::check('pos.register', $need !== '', $need);
+        $approver = Approval::check($pageKey, $need !== '', $need);   // v52: the FB POS has approval codes of its own
         if ($need !== '' && $approver) {
             foreach ($lines as $l) {
                 if ((float)$l['discount_pct'] > 0) {

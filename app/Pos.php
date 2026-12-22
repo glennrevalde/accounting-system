@@ -4,6 +4,49 @@ declare(strict_types=1);
 /** Point of Sale helpers: terminals, shifts, readings. */
 final class Pos
 {
+    /**
+     * v52: the selling screen a counter transaction was entered on (transactions.pos_screen). Both registers share the
+     * terminals, shifts, receipts and reports; the mark only tells them apart. Sales recorded before the column existed
+     * count as POS Register sales unless the database update marked them as FB POS sales.
+     */
+    public const SCREENS = ['register' => 'POS Register', 'fb' => 'FB POS'];
+
+    public static function screenReady(): bool
+    {
+        static $ok = null;
+        if ($ok === null) {
+            try {
+                DB::value('SELECT COUNT(pos_screen) FROM transactions WHERE 1 = 0');
+                $ok = true;
+            } catch (Throwable $e) {
+                $ok = false;
+            }
+        }
+        return $ok;
+    }
+
+    /** The header field that marks a counter transaction with its screen (nothing before the database update) */
+    public static function screenTag(?string $screen): array
+    {
+        return self::screenReady() && isset(self::SCREENS[(string)$screen]) ? ['pos_screen' => $screen] : [];
+    }
+
+    /** "POS Register" or "FB POS" for a transaction row (no mark: POS Register) */
+    public static function screenName(?string $screen): string
+    {
+        return self::SCREENS[(string)$screen] ?? self::SCREENS['register'];
+    }
+
+    /** The condition for one register ('' for both): $alias is the transactions alias */
+    public static function screenSql(?string $screen, string $alias, array &$p, string $param = 'pscr'): string
+    {
+        if (!isset(self::SCREENS[(string)$screen]) || !self::screenReady()) {
+            return '';
+        }
+        $p[$param] = $screen;
+        return " AND COALESCE($alias.pos_screen, 'register') = :$param";
+    }
+
     /** Terminals the current user may use */
     public static function terminals(): array
     {

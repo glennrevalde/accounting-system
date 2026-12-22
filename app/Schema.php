@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 final class Schema
 {
-    private const FLAG = 'schema_ok_2027_03_25';
+    private const FLAG = 'schema_ok_2027_04_15';
 
     /**
      * file => one cheap probe.
@@ -140,6 +140,10 @@ final class Schema
         // v49: the page Financial Statement Line Titles
         'database/migrations/2027_03_25_fs_line_titles.sql' =>
             ['SELECT COUNT(*) FROM pages WHERE page_key = \'coa.fs_titles\'', 1],
+        // v52: the register of a counter transaction (the query fails without the column) and the FB POS report
+        'database/migrations/2027_04_15_fb_pos_reports.sql' =>
+            ['SELECT (SELECT COUNT(*) FROM pages WHERE page_key = \'rpt.pos_fb_sales_item_group\')
+                   + (SELECT COUNT(pos_screen) FROM transactions WHERE 1 = 0)', 1],
     ];
 
     private static ?array $pending = null;

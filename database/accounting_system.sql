@@ -4360,4 +4360,53 @@ SELECT src.role_id, dst.id, 1, 0, src.can_edit, 0, src.can_print, 0
  WHERE src.allowed = 1;
 
 
+-- v52: the register of a counter transaction and the report FB POS Sales by Item & Item Group (migration 2027_04_15)
+-- 1. the register of a counter transaction
+SET @sql = (SELECT IF(COUNT(*) = 0,
+  'ALTER TABLE transactions ADD COLUMN pos_screen VARCHAR(10) NULL AFTER terminal_id',
+  'SELECT ''transactions: pos_screen already exists''')
+  FROM information_schema.columns
+ WHERE table_schema = DATABASE() AND table_name = 'transactions' AND column_name = 'pos_screen');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+
+-- 2. the counter transactions recorded before this update
+--    (only those not marked yet, so running the script again changes nothing)
+UPDATE transactions t
+   SET t.pos_screen = 'fb'
+ WHERE t.pos_screen IS NULL
+   AND t.terminal_id IS NOT NULL
+   AND t.txn_type IN ('pos_sale', 'invoice')
+   AND EXISTS (SELECT 1 FROM transaction_lines l
+                WHERE l.txn_id = t.id AND (l.item_id IS NOT NULL OR l.group_item_id IS NOT NULL))
+   AND NOT EXISTS (SELECT 1 FROM transaction_lines l
+                     LEFT JOIN items i ON i.id = COALESCE(l.group_item_id, l.item_id)
+                    WHERE l.txn_id = t.id AND (l.item_id IS NOT NULL OR l.group_item_id IS NOT NULL)
+                      AND COALESCE(i.fb_pos, 0) <> 1);
+
+UPDATE transactions r
+  JOIN transactions s ON s.id = r.source_txn_id
+   SET r.pos_screen = 'fb'
+ WHERE r.pos_screen IS NULL AND r.txn_type = 'pos_return' AND s.pos_screen = 'fb';
+
+UPDATE transactions
+   SET pos_screen = 'register'
+ WHERE pos_screen IS NULL AND terminal_id IS NOT NULL
+   AND txn_type IN ('pos_sale', 'pos_return', 'invoice', 'payment');
+
+-- 3. the report FB POS Sales by Item & Item Group, next to POS Sales by Item Group
+SET @fbr_mod  = (SELECT module_id FROM pages WHERE page_key = 'rpt.pos_sales_item_group' LIMIT 1);
+SET @fbr_mod  = COALESCE(@fbr_mod, (SELECT id FROM modules WHERE code = 'pos' LIMIT 1));
+SET @fbr_sort = (SELECT COALESCE(MAX(sort_order), 700) FROM pages WHERE page_key = 'rpt.pos_sales_item_group');
+
+INSERT IGNORE INTO pages (page_key, module_id, name, page_type, menu_group, sort_order, show_in_menu) VALUES
+  ('rpt.pos_fb_sales_item_group', @fbr_mod, 'FB POS Sales by Item & Item Group', 'report', 'Reports', @fbr_sort, 1);
+
+INSERT IGNORE INTO role_page_access (role_id, page_id, allowed, can_create, can_edit, can_delete, can_print, can_approve)
+SELECT src.role_id, dst.id, 1, 0, 0, 0, src.can_print, 0
+  FROM role_page_access src
+  JOIN pages sp  ON sp.id = src.page_id AND sp.page_key = 'rpt.pos_sales_item_group'
+  JOIN pages dst ON dst.page_key = 'rpt.pos_fb_sales_item_group'
+ WHERE src.allowed = 1;
+
+
 SET FOREIGN_KEY_CHECKS = 1;

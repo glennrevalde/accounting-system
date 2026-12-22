@@ -397,7 +397,7 @@
 </ul>
 <h2 id="pg-pos-fb">FB POS<a class="man-hash" href="#pg-pos-fb" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
 <p>The FB POS is a second selling screen, made for a food and beverage counter such as a burger shop. The items are shown as pictures with their name and price, under menu groups (Burgers, Fries &amp; Sides, Drinks, Combo Meals) that you name and put in order yourself. The cashier taps a picture to put the item on the order.</p>
-<p>Only the screen is different. The FB POS sells exactly as the <a href="#pg-pos-register">POS Register</a> does: the same terminals, shifts, cash drops and readings, payment methods, approval codes, receipts, returns and voids, and the same Point of Sale reports. A sale made on the FB POS is a POS sale like any other, with its receipt number from the terminal.</p>
+<p>Only the screen is different. The FB POS sells exactly as the <a href="#pg-pos-register">POS Register</a> does: the same terminals, shifts, cash drops and readings, payment methods, receipts, returns and voids, and the same Point of Sale reports. A sale made on the FB POS is a POS sale like any other, with its receipt number from the terminal, and it is counted in every <a href="#s-point-of-sale-reports">Point of Sale report</a> together with the sales of the POS Register. Each sale also keeps the register it was entered on, so the reports can show the FB POS alone (their <strong>Register</strong> drop-down), and <a href="#pg-rpt-pos_fb_sales_item_group">FB POS Sales by Item &amp; Item Group</a> lists what each cashier entered on the FB POS.</p>
 <p><strong>Where to find it:</strong> Point of Sale &gt; FB POS. Also the <strong>Open the FB POS</strong> button of <a href="#pg-pos-fb_menu">FB POS Menu &amp; Groups</a>.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_fb__order.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_fb__order.jpg" alt="The FB POS of Sample Burger House: the menu groups as tabs, the items as pictures with their price, and the order on the right" width="1094" height="800" loading="lazy" decoding="async"></a><figcaption>The FB POS of Sample Burger House: the menu groups as tabs, the items as pictures with their price, and the order on the right</figcaption></figure>
 <p>The roles that may open the POS Register may open the FB POS, with the same rights (the upgrade copies them). Change them in System Administration &gt; Roles &amp; Page Access if a counter should use only one of the two.</p>
@@ -452,7 +452,13 @@
 </tbody>
 </table></div>
 <p><strong>Customer paying an account balance</strong>, under the order, takes a payment on a customer's account, as on the POS Register.</p>
-<p>The FB POS sells at the price shown; there is no discount or price box on it (use the POS Register for a sale that needs one). A sale that takes an item below zero asks the same question, and the same supervisor approval when one is needed, as on the POS Register.</p>
+<p>The FB POS sells at the price shown; there is no discount or price box on it (use the POS Register for a sale that needs one). A sale that takes an item below zero asks the same question as on the POS Register.</p>
+<h4 id="s-fb-approval">Supervisor approval on the FB POS<a class="man-hash" href="#s-fb-approval" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>A sale on the FB POS that needs a supervisor's approval asks for it on the FB POS itself, in the same <strong>Supervisor approval</strong> box as the POS Register. The supervisor can type their username and password there, or, when they are away, generate a one-time code on <a href="#pg-pos-approval_codes">Approval Codes</a> with <strong>On which page</strong> set to <strong>FB POS</strong> (or to <strong>Any page where I may approve</strong>).</p>
+<ul>
+<li>A supervisor whose role may <strong>Approve</strong> on the FB POS, or on the POS Register, may approve on the FB POS.</li>
+<li>A code generated for the POS Register is not accepted on the FB POS, and a code for the FB POS is not accepted on the POS Register. The cashier sees "That approval code is for POS Register, not for this page." and the code stays open; the supervisor generates a code for the FB POS instead.</li>
+</ul>
 <h4 id="s-fb-on-a-phone">On a phone or tablet<a class="man-hash" href="#s-fb-on-a-phone" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <p>On a narrow screen the order moves under the menu. A bar at the bottom of the screen shows how many items are on the order and the total; tap <strong>Order</strong> on it to go to the order and pay.</p>
 <figure class="man-fig man-fig-narrow"><a class="man-zoom" href="assets/manual/img/pos_fb__phone.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_fb__phone.jpg" alt="The FB POS on a phone, with the order bar at the bottom" width="390" height="844" loading="lazy" decoding="async"></a><figcaption>The FB POS on a phone, with the order bar at the bottom</figcaption></figure>
@@ -698,6 +704,10 @@
 <td><strong>All</strong> or one terminal.</td>
 </tr>
 <tr>
+<td><strong>Register</strong></td>
+<td><strong>All registers</strong> (as delivered), <strong>POS Register</strong> or <strong>FB POS</strong>: the receipts of both registers, or of one.</td>
+</tr>
+<tr>
 <td><strong>Cashier</strong></td>
 <td><strong>All cashiers</strong> or one. Choosing a cashier sets the dates and times by itself: from the opening of the first shift the cashier worked in on the days chosen to the closing of the last one (to now for a shift still open). Without a shift on those days, it takes the first and last receipt of the cashier on those days, else the cashier's latest shift. The list then shows only that cashier's receipts.</td>
 </tr>
@@ -707,7 +717,7 @@
 </tr>
 <tr>
 <td><strong>Type</strong></td>
-<td><strong>POS Sale</strong> or <strong>POS Return</strong>.</td>
+<td><strong>POS Sale</strong> or <strong>POS Return</strong>, with the register it was entered on under it: <strong>POS Register</strong> or <strong>FB POS</strong> (a return shows the register of the sale it takes back).</td>
 </tr>
 <tr>
 <td><strong>Terminal</strong>, <strong>Cashier</strong>, <strong>Customer</strong></td>
@@ -842,7 +852,7 @@
 </tr>
 <tr>
 <td><strong>On which page</strong></td>
-<td><strong>Any page where I may approve</strong>, or one page (POS Register as delivered): then the code works only on that page. The list offers the pages that show a Supervisor approval box: the register, receipts and shifts, invoices, sales receipts, estimates, sales orders, credit memos, batch invoices, checks, cash vouchers, pay bills, inventory adjustments, physical counts, processing orders and asset maintenance.</td>
+<td><strong>Any page where I may approve</strong>, or one page (POS Register as delivered): then the code works only on that page. The list offers the pages that show a Supervisor approval box: the POS Register, the FB POS, receipts and shifts, invoices, sales receipts, estimates, sales orders, credit memos, batch invoices, checks, cash vouchers, pay bills, inventory adjustments, physical counts, processing orders and asset maintenance.</td>
 </tr>
 <tr>
 <td><strong>Valid for</strong></td>
@@ -851,6 +861,8 @@
 </tbody>
 </table></div>
 <p>Click <strong>Generate code</strong>. The message <strong>Approval code XXXX-XXXX generated. It can be used once, until (date and time).</strong> appears, and the code is shown large in a card at the top left, with who and what it is for and <strong>Copy</strong>, which puts it on the clipboard for a message to the cashier. A code has eight letters and digits in two groups of four, such as AC7K-9MXT, made only of characters that are not mistaken for one another (no 0 and O, 1 and I, 5 and S, 8 and B, 2 and Z), so it can be read out over the phone.</p>
+<p>For a cashier who sells on the FB POS, choose <strong>FB POS</strong>: a code for the POS Register is not accepted there, nor a code for the FB POS on the POS Register.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_approval_codes__fb.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_approval_codes__fb.jpg" alt="A code generated for the cashier cashier1 on the FB POS: the code card says on FB POS, and the list shows FB POS under the user" width="1094" height="815" loading="lazy" decoding="async"></a><figcaption>A code generated for the cashier cashier1 on the FB POS: the code card says on FB POS, and the list shows FB POS under the user</figcaption></figure>
 <div class="man-callout man-important"><div class="man-callout-t"><i class="bi bi-exclamation-triangle"></i>Important</div><p>Give the code only to the person who needs it. Whoever types it gets your approval, under your name, for one transaction on the page you chose. Limit a code to one user and one page when you can, and keep <strong>Valid for</strong> short.</p></div>
 <h4 id="s-the-list_1">The list<a class="man-hash" href="#s-the-list_1" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <p>The four counters, <strong>Open</strong>, <strong>Used</strong>, <strong>Expired</strong> and <strong>Cancelled</strong>, show how many codes are in each state; click one to show only those, and again to show all. The filters <strong>Generated from</strong> / <strong>To</strong> (the last 30 days as delivered) and <strong>My codes only</strong> narrow the list, and <strong>Show</strong> applies them. Each line shows:</p>
@@ -891,7 +903,7 @@
 <p><strong>Cancel</strong> on an open code's line (for its issuer, and for users with the Edit or Delete right on the page) asks "Cancel this code? It can no longer be used." and then says <strong>The code was cancelled. It can no longer be used.</strong></p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_approval_codes__main.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_approval_codes__main.jpg" alt="The Approval Codes page with the counters, the filters and the list of codes" width="1094" height="594" loading="lazy" decoding="async"></a><figcaption>The Approval Codes page with the counters, the filters and the list of codes</figcaption></figure>
 <h4 id="s-how-a-code-is-checked">How a code is checked<a class="man-hash" href="#s-how-a-code-is-checked" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
-<p>When a code is typed in a Supervisor approval box, the program checks, in this order, that the code exists, that it is still open (not used, expired or cancelled), that it was not limited to another user or another page, that the person using it is not the supervisor who generated it, that the supervisor is still an active user, and that the supervisor's role may <strong>Approve</strong> on that page. Then the code is marked used and the transaction is saved with the supervisor as <strong>Approved by</strong>. If the save fails for another reason (a missing field, say), the code is handed back and stays open for the next try. Every code generated, used, refused or cancelled is in the <a href="manual.php?c=administration#pg-admin-audit_trail">Audit Trail</a>, with the audit actions <strong>Approval code issued</strong>, <strong>Approval code used</strong>, <strong>Approval failed</strong> and <strong>Approval code cancelled</strong>.</p>
+<p>When a code is typed in a Supervisor approval box, the program checks, in this order, that the code exists, that it is still open (not used, expired or cancelled), that it was not limited to another user or another page, that the person using it is not the supervisor who generated it, that the supervisor is still an active user, and that the supervisor's role may <strong>Approve</strong> on that page (on the FB POS: on the FB POS or on the POS Register). Then the code is marked used and the transaction is saved with the supervisor as <strong>Approved by</strong>. If the save fails for another reason (a missing field, say), the code is handed back and stays open for the next try. Every code generated, used, refused or cancelled is in the <a href="manual.php?c=administration#pg-admin-audit_trail">Audit Trail</a>, with the audit actions <strong>Approval code issued</strong>, <strong>Approval code used</strong>, <strong>Approval failed</strong> and <strong>Approval code cancelled</strong>.</p>
 <div class="man-callout man-note"><div class="man-callout-t"><i class="bi bi-info-circle"></i>Note</div><p>Users who may open the page but have no <strong>Create</strong> right on it see the list and the note <strong>You can see the codes but not generate them</strong>. A code can never be used by the supervisor who generated it ("You cannot approve your own transaction with a code you generated."), and a supervisor who loses the <strong>Approve</strong> right makes their open codes useless ("... is not allowed to approve on this page, so their code cannot be used here.").</p></div>
 <h2 id="pg-pos-terminals">POS Terminals<a class="man-hash" href="#pg-pos-terminals" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
 <p>A terminal is one selling counter. Set up one for each counter, phone or tablet that sells, with the site it sells from, the cash account of its drawer, its receipt numbering, its default class and the users who work it.</p>
@@ -982,11 +994,19 @@
 </ol>
 <h2 id="s-point-of-sale-reports">Point of Sale reports<a class="man-hash" href="#s-point-of-sale-reports" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
 <p>The POS reports are under <strong>Point of Sale &gt; Reports</strong>. They use the common report tools (<strong>Refresh</strong>, <strong>Columns</strong>, <strong>Print</strong>, <strong>Save as PDF</strong>, <strong>Export to spreadsheet</strong>, <strong>Email link</strong>, <strong>Modify Report</strong>, <strong>Memorize</strong>, and clicking a figure to see its detail), explained in <a href="manual.php?c=home-and-reports#sec-reports">Working with reports</a>. Most of them can be narrowed to a <strong>Site</strong>, <strong>Terminal</strong> and <strong>Cashier</strong>. Unless a report says otherwise, voided and suspended sales are left out and returns are deducted. Cost and margin columns are shown only to users who may view costs.</p>
+<h4 id="s-pos-reports-registers">The POS Register and the FB POS in the reports<a class="man-hash" href="#s-pos-reports-registers" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>Every POS report counts the sales of the <strong>POS Register</strong> and of the <a href="#pg-pos-fb">FB POS</a> together, for every cashier, because both sell on the same terminals and shifts. The reports made from the sales (by transaction, item, item group, category, cashier, payment method and hour, the daily summary and the discount and void logs) also have a <strong>Register</strong> drop-down:</p>
+<ul>
+<li><strong>All registers</strong> (as delivered): the sales of both.</li>
+<li><strong>POS Register</strong> or <strong>FB POS</strong>: the sales entered on that register only. The heading of the report names the register chosen.</li>
+</ul>
+<p>The readings, the Ending Inventory and the Cash Count Sheet belong to a shift, so they always cover both registers.</p>
+<div class="man-callout man-note"><div class="man-callout-t"><i class="bi bi-info-circle"></i>Note</div><p>Before version 52 the program did not record which screen a sale was entered on. The database update 2027_04_15 marks the earlier sales: a sale on which every item is ticked <strong>Show on the FB POS</strong> is taken as an FB POS sale, a return as the sale it takes back, and every other sale as a POS Register sale. Sales made since the update are marked by the screen they were entered on.</p></div>
 <h3 id="pg-rpt-pos_sales_txn">POS Sales by Transaction No. (detail)<a class="man-hash" href="#pg-rpt-pos_sales_txn" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>Every receipt with the items sold on it: one heading line per receipt, then one line per item. Use it to check a day's receipts one by one.</p>
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Sales by Transaction No. (detail).</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_sales_txn__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_sales_txn__report.jpg" alt="POS Sales by Transaction No. (detail) for today, with the receipts MK1-00000007 and MK1-00000008" width="1094" height="879" loading="lazy" decoding="async"></a><figcaption>POS Sales by Transaction No. (detail) for today, with the receipts MK1-00000007 and MK1-00000008</figcaption></figure>
-<p>Filters: <strong>Dates</strong> (default <strong>Today</strong>), <strong>Site</strong>, <strong>Terminal</strong> and <strong>Cashier</strong>. The receipt line shows the <strong>Transaction no. / item</strong> (the receipt number; click it to open the sale), <strong>Time</strong>, <strong>Cashier</strong>, <strong>Terminal</strong>, <strong>Customer</strong> (<strong>Walk-in</strong> when none), <strong>Payment</strong> (the payment methods used), <strong>Discount</strong>, <strong>Net sales</strong>, <strong>VAT</strong>, <strong>Receipt total</strong>, <strong>Cost</strong> and <strong>Margin</strong>. Each item line shows its <strong>Qty</strong>, <strong>U/M</strong>, <strong>Price</strong>, <strong>Discount</strong>, <strong>Net sales</strong>, <strong>Cost</strong> and <strong>Margin</strong>. Returns are marked "(return)" and shown as negatives.</p>
+<p>Filters: <strong>Dates</strong> (default <strong>Today</strong>), <strong>Site</strong>, <strong>Terminal</strong> and <strong>Cashier</strong>. The receipt line shows the <strong>Transaction no. / item</strong> (the receipt number; click it to open the sale), <strong>Time</strong>, <strong>Cashier</strong>, <strong>Terminal</strong>, <strong>Register</strong> (<strong>POS Register</strong> or <strong>FB POS</strong>), <strong>Customer</strong> (<strong>Walk-in</strong> when none), <strong>Payment</strong> (the payment methods used), <strong>Discount</strong>, <strong>Net sales</strong>, <strong>VAT</strong>, <strong>Receipt total</strong>, <strong>Cost</strong> and <strong>Margin</strong>. Each item line shows its <strong>Qty</strong>, <strong>U/M</strong>, <strong>Price</strong>, <strong>Discount</strong>, <strong>Net sales</strong>, <strong>Cost</strong> and <strong>Margin</strong>. Returns are marked "(return)" and shown as negatives.</p>
 <h3 id="pg-rpt-pos_sales_item">POS Sales by Item<a class="man-hash" href="#pg-rpt-pos_sales_item" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>Counter sales less returns, net of VAT, for each item.</p>
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Sales by Item.</p>
@@ -1003,6 +1023,8 @@
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Sales by Cashier &amp; Payment Method.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_sales_cashier__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_sales_cashier__report.jpg" alt="POS Sales by Cashier &amp; Payment Method for today: a cashier&#x27;s line with the payment methods under it" width="1094" height="683" loading="lazy" decoding="async"></a><figcaption>POS Sales by Cashier &amp; Payment Method for today: a cashier&#x27;s line with the payment methods under it</figcaption></figure>
 <p>Filters: <strong>Dates</strong> (default <strong>Today</strong>), <strong>Site</strong>, <strong>Terminal</strong> and <strong>Cashier</strong>. The cashier's line shows <strong>Receipts</strong>, <strong>Qty</strong>, <strong>Discounts</strong>, <strong>Net sales (ex VAT)</strong>, <strong>Cost</strong>, <strong>Margin</strong>, <strong>Voids</strong> (how many of their sales were voided in the period) and <strong>Tendered (incl. VAT)</strong>, the money they took in. Each payment line under it shows the method's name, its <strong>Type</strong> (Cash, Card, E-wallet, Bank transfer, Gift voucher, Check or Other), the number of <strong>Receipts</strong> it was used on and the amount <strong>Tendered (incl. VAT)</strong>. Sales charged to a customer's account are on the line <strong>Charged to customer accounts</strong> (type <strong>On account</strong>). Refunds are deducted from the method chosen for the refund. When more than one cashier sold, a last group, <strong>All cashiers, by payment method</strong>, adds the same payment lines up for the whole counter, and the <strong>TOTAL</strong> line closes the report.</p>
+<p>When the FB POS sold anything in the period, each cashier's line is followed by a line per register the cashier sold on, <strong>POS Register</strong> and <strong>FB POS</strong> (type <strong>Register</strong>), with their receipts, quantity, discounts, net sales, cost and margin. The cashier's line is the two together.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_sales_cashier__registers.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_sales_cashier__registers.jpg" alt="POS Sales by Cashier &amp; Payment Method: Ella Ramos sold on both registers, Fred Tan on the FB POS" width="1094" height="896" loading="lazy" decoding="async"></a><figcaption>POS Sales by Cashier &amp; Payment Method: Ella Ramos sold on both registers, Fred Tan on the FB POS</figcaption></figure>
 <div class="man-callout man-tip"><div class="man-callout-t"><i class="bi bi-lightbulb"></i>Tip</div><p>Compare a cashier's voids with the others'. Many voids from one cashier are worth a look in the <a href="#pg-rpt-pos_void_log">POS Void and Refund Log</a>. To match a till, read the <strong>Tendered</strong> figure of the cashier's Cash line against the cash counted at the Z-reading.</p></div>
 <h3 id="pg-rpt-pos_sales_hour">POS Sales by Hour<a class="man-hash" href="#pg-rpt-pos_sales_hour" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>Net sales for each hour of the day, with a bar chart. Use it to plan staff for the busy hours.</p>
@@ -1013,7 +1035,7 @@
 <p>One line per day and terminal.</p>
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Daily Sales Summary.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_daily_summary__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_daily_summary__report.jpg" alt="POS Daily Sales Summary for September 2026" width="1094" height="583" loading="lazy" decoding="async"></a><figcaption>POS Daily Sales Summary for September 2026</figcaption></figure>
-<p>Filters: <strong>Dates</strong> (default <strong>This month</strong>), <strong>Terminal</strong>, <strong>Cashier</strong> and <strong>Class</strong>. <strong>Class</strong> keeps the sales of one class (the class of the terminal, or the one the cashier chose on the sale); <strong>Unclassified</strong> keeps the sales without a class. Columns: <strong>Date</strong>, <strong>Terminal</strong>, <strong>Sales</strong> (number of sales), <strong>Returns</strong> and <strong>Voids</strong> (totals, VAT included), <strong>Net sales</strong>, <strong>VAT</strong> and <strong>Total</strong> (sales less returns).</p>
+<p>Filters: <strong>Dates</strong> (default <strong>This month</strong>), <strong>Terminal</strong>, <strong>Cashier</strong> and <strong>Class</strong>. <strong>Class</strong> keeps the sales of one class (the class of the terminal, or the one the cashier chose on the sale); <strong>Unclassified</strong> keeps the sales without a class. Columns: <strong>Date</strong>, <strong>Terminal</strong>, <strong>Register</strong> (shown when the FB POS sold anything in the period, with a line for each register on each day and terminal), <strong>Sales</strong> (number of sales), <strong>Returns</strong> and <strong>Voids</strong> (totals, VAT included), <strong>Net sales</strong>, <strong>VAT</strong> and <strong>Total</strong> (sales less returns).</p>
 <h3 id="pg-rpt-pos_readings">X- and Z-Reading Summary<a class="man-hash" href="#pg-rpt-pos_readings" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>Every X- and Z-reading taken in a period, with its figures.</p>
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; X- and Z-Reading Summary.</p>
@@ -1035,6 +1057,57 @@
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_sales_item_group__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_sales_item_group__report.jpg" alt="POS Sales by Item Group" width="1094" height="629" loading="lazy" decoding="async"></a><figcaption>POS Sales by Item Group</figcaption></figure>
 <p>Filters: <strong>Dates</strong> (default <strong>Today</strong>), <strong>Terminal</strong>, <strong>Site</strong>, <strong>Cashier</strong> and <strong>Item group</strong>. Columns: <strong>Item group name</strong>, <strong>Qty</strong> (groups sold), <strong>Group price</strong> and <strong>Total</strong> (before VAT), with a <strong>Totals</strong> line. Tick <strong>Show the individual item details</strong> to list under each group its items, with their quantities, prices and amounts, and the price variance; <strong>Show the transactions</strong> lists the receipts. Click a total to see its receipts. <strong>Sort by</strong> orders the groups by <strong>Qty</strong> or <strong>Total</strong>, <strong>Increasing</strong> or <strong>Decreasing</strong> (see <a href="manual.php?c=home-and-reports#s-sorting">Sorting</a>).</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_sales_item_group__details.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_sales_item_group__details.jpg" alt="POS Sales by Item Group with the individual item details" width="1094" height="790" loading="lazy" decoding="async"></a><figcaption>POS Sales by Item Group with the individual item details</figcaption></figure>
+<h3 id="pg-rpt-pos_fb_sales_item_group">FB POS Sales by Item &amp; Item Group<a class="man-hash" href="#pg-rpt-pos_fb_sales_item_group" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
+<p>What each cashier entered on the <a href="#pg-pos-fb">FB POS</a>: the item groups sold as groups (a meal, a combo) and the items sold on their own, one block per cashier. Sales of the POS Register are not on it. Returns of FB POS sales are taken off.</p>
+<p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; FB POS Sales by Item &amp; Item Group. It is given to the roles that may open POS Sales by Item Group.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_fb_sales_item_group__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_fb_sales_item_group__report.jpg" alt="FB POS Sales by Item &amp; Item Group for today, with the items of each item group shown" width="1094" height="1200" loading="lazy" decoding="async"></a><figcaption>FB POS Sales by Item &amp; Item Group for today, with the items of each item group shown</figcaption></figure>
+<p>Filters: <strong>Dates</strong> (default <strong>Today</strong>), <strong>Site</strong>, <strong>Terminal</strong> and <strong>Cashier</strong> (<strong>All</strong>, or one cashier). Tick <strong>Show the items of each item group</strong> to list under each group the items it was made of and its price variance (the group price less the item prices).</p>
+<div class="table-responsive man-table"><table class="table table-sm">
+<thead>
+<tr>
+<th>Line or column</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The cashier's line</td>
+<td>The cashier's name and the number of FB POS <strong>Receipts</strong>. Their item groups and items follow, then <strong>Total</strong> and the cashier's name with the cashier's discounts, net sales, cost and margin.</td>
+</tr>
+<tr>
+<td><strong>Type</strong></td>
+<td><strong>Item group</strong> for a group sold as a group, <strong>Item</strong> for an item sold on its own. Click the name to see the receipts: a group opens <a href="#pg-rpt-pos_sales_item_group">POS Sales by Item Group</a>, an item <a href="#pg-rpt-pos_sales_item">POS Sales by Item</a>, both for the cashier and the FB POS.</td>
+</tr>
+<tr>
+<td><strong>Receipts</strong></td>
+<td>How many receipts it was sold on.</td>
+</tr>
+<tr>
+<td><strong>Qty</strong></td>
+<td>For an item group, the number of groups sold; for an item, the quantity. An item in a group is counted in the group, not again as an item. The totals carry no quantity, since groups and items are counted in different units.</td>
+</tr>
+<tr>
+<td><strong>Average price</strong></td>
+<td>The net sales over the quantity: for a group, its group price.</td>
+</tr>
+<tr>
+<td><strong>Discounts</strong>, <strong>Net sales</strong></td>
+<td>The discounts given, and the sales less returns, net of VAT.</td>
+</tr>
+<tr>
+<td><strong>Cost</strong>, <strong>Margin</strong></td>
+<td>The cost of what was sold and the net sales less the cost (for users who may view costs).</td>
+</tr>
+</tbody>
+</table></div>
+<p>The <strong>TOTAL</strong> line adds up every cashier. It agrees with the net sales of <a href="#pg-rpt-pos_sales_item">POS Sales by Item</a> for the same days with <strong>Register</strong> set to <strong>FB POS</strong>.</p>
+<h4 id="s-step-by-step-fb-cashier-sales">Step by step: see what a cashier sold on the FB POS<a class="man-hash" href="#s-step-by-step-fb-cashier-sales" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<ol>
+<li>Open Point of Sale &gt; Reports &gt; FB POS Sales by Item &amp; Item Group.</li>
+<li>Choose the <strong>Dates</strong> (for a shift, its day) and the <strong>Cashier</strong>, or leave <strong>All</strong> for every cashier.</li>
+<li>Tick <strong>Show the items of each item group</strong> if you want the burgers, fries and drinks that went into each meal.</li>
+<li>Click <strong>Refresh</strong>. Print it, save it as a PDF or export it with the buttons at the top.</li>
+</ol>
 <h3 id="pg-rpt-pos_ending_inventory">Ending Inventory - POS Cashier<a class="man-hash" href="#pg-rpt-pos_ending_inventory" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>The quantity on hand of every item at a cashier's outlet at the end of the cashier's shift, to be counted and signed when the stock is turned over to the next cashier. It prints on the POS roll printer as well as on a page.</p>
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; Ending Inventory - POS Cashier. Also the <strong>Ending inventory</strong> button of a shift in <a href="#pg-pos-shifts">Shifts, Cash Drops &amp; Readings</a> (and the box icon on each line of the shift list), which opens it for that shift. It is given to the roles that may open the X- and Z-Reading Summary, and to the cashiers, who print their own.</p>

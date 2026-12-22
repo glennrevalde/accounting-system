@@ -351,6 +351,8 @@ final class Report
                        l.unit, l.uom_qty, l.uom_rate, l.uom_factor,
                        i.code AS item_code, i.name AS item_name, i.item_type, i.category_id,
                        COALESCE(pc.name, c.name) AS parent_name, c.name AS customer_name, c.parent_id,
+                       " . (Pos::screenReady() ? 't.pos_screen' : 'NULL AS pos_screen') . ",
+                       " . (ItemGroups::ready() ? 'l.group_item_id, l.group_ref, l.group_qty, l.group_role' : 'NULL AS group_item_id, NULL AS group_ref, NULL AS group_qty, NULL AS group_role') . ",
                        CASE WHEN t.txn_type IN ('credit_memo','pos_return') THEN -1 ELSE 1 END AS sgn
                   FROM transaction_lines l
                   JOIN transactions t ON t.id = l.txn_id
@@ -382,6 +384,10 @@ final class Report
         $sql .= self::itemCond($opt, 'l.item_id', $p) . self::customerCond($opt, 't.customer_id', $p);
         if (!empty($opt['pos_only'])) {
             $sql .= " AND t.txn_type IN ('pos_sale','pos_return')";
+        }
+        if (!empty($opt['pos_screen'])) {
+            // v52: the sales of one register (POS Register or FB POS)
+            $sql .= Pos::screenSql((string)$opt['pos_screen'], 't', $p, 'lscr');
         }
         if (!empty($opt['terminal_id'])) {
             $sql .= ' AND t.terminal_id = :tid';
