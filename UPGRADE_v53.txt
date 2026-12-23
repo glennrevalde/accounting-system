@@ -1,0 +1,117 @@
+G-SMaRT Accounting - version 53 (2027-04-22)
+=============================================
+
+This package holds only the files that were added or changed since version 52.
+Copy the accounting-system folder over your installation, keeping the folder
+structure. config/config.php is not included and is never changed.
+
+Database
+--------
+Run database/migrations/2027_04_22_shift_memo_promos.sql once (phpMyAdmin:
+Import; Navicat: Execute SQL File). It is written for MySQL 5.5 and is safe to
+run a second time. It adds:
+ - pos_shifts.memo (an optional note typed when a shift is opened);
+ - the table pos_promos (the FB POS promos, empty);
+ - transaction_lines.promo_id (the promo a free item came from) with an index;
+ - the page Point of Sale > Setup > Promos, for the roles that may open FB POS
+   Menu & Groups, with the same rights;
+ - the report Point of Sale > Reports > Cashier Opening and Closing Date/Time
+   Report, for the roles that may open the X- and Z-Reading Summary.
+Nothing is deleted and no amount changes. Until it is run, the system stops
+after log-in with a page that names the file.
+Press Ctrl+F5 once in the browser (the style sheet changed).
+
+1. Memo on the shift opening, and Display memo
+----------------------------------------------
+ - Point of Sale > Shifts, Cash Drops & Readings > Open a shift has a Memo box
+   (optional; it may be left empty).
+ - Tick "Display memo" above the shift list: the Memo column is shown right
+   after the Cashier column. The memo is also shown on the current shift and on
+   the shift's own page.
+
+2. Why Jomari Tero's closing did not show his sales
+---------------------------------------------------
+A terminal has one open shift, and every sale on it (POS Register or FB POS)
+goes to that shift, whoever opened it. Jomari's shift of 12/22 shows Expected
+0.00 and the whole count as an over: his receipts of 12/22 were recorded in
+another shift that was still open on Cordova Counter 1 when he sold (most
+likely the 11/13 shift of Ella Ramos, which was then closed with them). Now:
+ - The POS Register, the FB POS and the current shift warn the cashier: "The
+   shift open on this terminal is Ella Ramos's, opened ... Every sale made now
+   is counted in that shift and in its closing, not in a shift of your own."
+   A shift left open from before yesterday says it was never closed and asks
+   for it to be closed first.
+ - The shift list shows under each cashier when the shift was opened (In) and
+   closed (Out), "closed by" when another user closed it, and a Sales column
+   (sales less returns and receipts, or "no sales").
+ - A shift's page lists "Sales recorded in this shift, by cashier", so the shift
+   that holds a cashier's sales can be found at once.
+
+3. Cashier Opening and Closing Date/Time Report
+-----------------------------------------------
+Point of Sale > Reports: Cashier Name, Opening Date/Time, Closing Date/Time,
+Hours Rendered (8.50 = eight and a half hours), Terminal, Class (of the
+terminal). Filters: Date from - to (the day the shift was opened), Cashier name,
+Terminal, Class. TOTAL of the shifts and hours. Columns can add the Business
+date and the Memo. A cashier opens the shift.
+
+4. Discounts on the FB POS
+--------------------------
+Each line of the FB POS order has a Discount link: a percent of the line (%) or
+pesos off (P), as on the POS Register. Before the sale is saved, every discount
+is approved by a supervisor (username and password, or an approval code made
+for the FB POS) unless the user may approve on the FB POS or the POS Register.
+The approval box opens by itself; the discounts are in the POS Discount Log.
+
+5. Promos (buy 25, get 1 free)
+------------------------------
+Point of Sale > Setup > Promos: Name, Buy, Free, Counts (one item, every item of
+a category, or every item on the FB POS), Item given free (the same item or
+another one), optional From/To dates, Order and Active. Each item on the order
+is counted on its own: 25 give 1 free, 50 give 2, 24 none. On the FB POS the
+free item is added under the order at 0.00 with "Promo Free Item" and the
+promo; the receipt (and the Bluetooth receipt) prints "Promo Free Item" under
+it. The sale works the free items out again when saved; they leave the stock at
+their cost with no income. A promo that gave free items can be made inactive,
+not deleted.
+
+6. Group price, not the consolidated price; items at a price of zero
+--------------------------------------------------------------------
+With "Adopt the Group Price in the Item Group" on (System Administration >
+Company, Security & Closing Date > Inventory and POS), an item group now always
+sells at its group price, 0 included (for example "Additional Catsup" given free
+with a burger). Before, a group price of 0 was taken as "no group price" and the
+group sold at its items' prices (0.25). This applies on the POS Register, the
+FB POS and every sales form, and on Set Item Prices and Change Item Prices.
+Items priced 0 are sold as well.
+Check: a group that had no group price typed and was meant to sell at its items'
+prices now sells at 0 - type its group price on the group (or in Set Item
+Prices).
+
+Files
+-----
+New:
+  app/Promo.php                             the FB POS promos
+  modules/pos/promos.php                    Point of Sale > Setup > Promos
+  database/migrations/2027_04_22_shift_memo_promos.sql
+  assets/manual/img/pos_fb__discount_promo.jpg, pos_promos__form.jpg,
+  pos_shifts__memo.jpg, rpt_pos_shift_times__report.jpg   User's Manual pictures
+  UPGRADE_v53.txt
+Changed:
+  app/Pos.php                               shift memo, the shift notice
+  app/ItemGroups.php                        group price of 0 followed
+  app/Receipt.php                           "Promo Free Item" on the receipt
+  app/reports/pos.php                       the new report
+  app/registry.php, app/Schema.php
+  modules/pos/shifts.php                    memo, Display memo, In/Out, Sales
+  modules/pos/register.php                  FB POS discounts, promos, notice
+  modules/pos/_fb_screen.php                the FB POS screen
+  modules/txn/_common.php                   the promo of a line
+  modules/inventory/items.php, set_prices.php, change_prices.php
+  assets/css/app.css
+  database/schema.sql, database/accounting_system.sql,
+  database/accounting_system_clean.sql      new installs include the update
+  views/manual/chapters/05-customers.html, 07-inventory.html,
+  08-point-of-sale.html, 11-administration.html,
+  views/manual/manual.json, views/manual/search.json
+  README.md

@@ -297,7 +297,7 @@
 </ol>
 <p>The payment is applied to the customer's open invoices, earliest due date first. Any amount left over stays on the customer's account as an unapplied credit. Cash taken this way counts in the shift's expected cash.</p>
 <h4 id="s-selling-an-item-group">Selling an item group<a class="man-hash" href="#s-selling-an-item-group" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
-<p>Item groups (for example GRP-WFH Work-from-Home Bundle) are offered on the register like any item: type part of the group's code or name and pick it. The group goes into the cart on one line at its <strong>Group price</strong> (the customer's price level applies), or at the sum of the prices of its items when <strong>Adopt the Group Price in the Item Group</strong> is cleared or the group has no group price. Change the quantity or give a discount on the line as usual. When the sale is completed, the group's items leave the store's stock and are recorded at their own prices, and the difference from the group price goes to the group's price variance account, as on an invoice (see <a href="manual.php?c=customers#sec-item-group-sales">Item groups on sales documents</a>).</p>
+<p>Item groups (for example GRP-WFH Work-from-Home Bundle) are offered on the register like any item: type part of the group's code or name and pick it. The group goes into the cart on one line at its <strong>Group price</strong> (the customer's price level applies), or at the sum of the prices of its items when <strong>Adopt the Group Price in the Item Group</strong> is cleared. A group price of 0 is followed: the group goes in at 0.00 (an add-on given free). Change the quantity or give a discount on the line as usual. When the sale is completed, the group's items leave the store's stock and are recorded at their own prices, and the difference from the group price goes to the group's price variance account, as on an invoice (see <a href="manual.php?c=customers#sec-item-group-sales">Item groups on sales documents</a>).</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_register__group_search.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_register__group_search.jpg" alt="An item group found by typing part of its name" width="1100" height="724" loading="lazy" decoding="async"></a><figcaption>An item group found by typing part of its name</figcaption></figure>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_register__group_cart.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_register__group_cart.jpg" alt="The group in the cart at its group price" width="1100" height="724" loading="lazy" decoding="async"></a><figcaption>The group in the cart at its group price</figcaption></figure>
 <p>A suspended sale with a group comes back with the group on one line.</p>
@@ -452,9 +452,21 @@
 </tbody>
 </table></div>
 <p><strong>Customer paying an account balance</strong>, under the order, takes a payment on a customer's account, as on the POS Register.</p>
-<p>The FB POS sells at the price shown; there is no discount or price box on it (use the POS Register for a sale that needs one). A sale that takes an item below zero asks the same question as on the POS Register.</p>
+<h4 id="s-fb-discount">Discounts on the FB POS<a class="man-hash" href="#s-fb-discount" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>Each line of the order has a <strong>Discount</strong> link under its price. Click it to open the discount box of the line, as on the POS Register: type the discount and choose <strong>%</strong> (a percent of the line) or <strong>&#8369;</strong> (pesos off the line). The line shows "less 10%" (or the pesos) under its price, its amount in brown, and the <strong>Discounts</strong> line of the totals adds them up. The FB POS still sells at the price shown: the price itself cannot be typed over.</p>
+<p>Every discount on the FB POS is approved before the sale is saved, whatever the cashier's discount limit:</p>
+<ul>
+<li>A cashier who may not approve sees "A supervisor approves it" under the discount box, and the <strong>Supervisor approval</strong> box opens by itself. On <strong>Complete sale</strong> the supervisor types their username and password there, or the cashier types a one-time approval code generated for the FB POS (see <a href="#s-fb-approval">Supervisor approval on the FB POS</a>). Without one the sale stops with "Supervisor approval is required: discount on BRG-01 (10.00% discount)".</li>
+<li>A user who may approve on the FB POS (or on the POS Register), such as a POS supervisor, gives a discount without anyone else; the approval is recorded under their own name.</li>
+</ul>
+<p>Each discount approved is in the <a href="#pg-rpt-pos_discount_log">POS Discount Log</a> with the supervisor who approved it.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_fb__discount_promo.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_fb__discount_promo.jpg" alt="The FB POS: a 10% discount on the Cheeseburger, waiting for a supervisor, and a free Double Burger from the promo Buy 25 Double Burgers, get 1 free" width="1094" height="944" loading="lazy" decoding="async"></a><figcaption>The FB POS: a 10% discount on the Cheeseburger, waiting for a supervisor, and a free Double Burger from the promo Buy 25 Double Burgers, get 1 free</figcaption></figure>
+<h4 id="s-fb-promos">Promos and free items<a class="man-hash" href="#s-fb-promos" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>When the order reaches the quantity of a promo set up on <a href="#pg-pos-promos">Promos</a> (for example 25 Double Burgers with "Buy 25 Double Burgers, get 1 free"), the free item is added under the order by itself, in green: its name, "Promo Free Item" and the promo, the quantity given and an amount of 0.00. It follows the order: 50 burgers give 2 free, and taking burgers off below 25 takes the free one away. The free item cannot be changed or removed by hand.</p>
+<p>When the sale is saved, the free items are worked out again from the order and recorded as lines sold at zero. The receipt prints each one with the note <strong>Promo Free Item</strong> under it. The free items leave the stock, and their cost goes to cost of sales, with no income. A suspended order keeps its free items; when it is recalled they are worked out again from the order.</p>
+<p>A sale that takes an item below zero asks the same question as on the POS Register.</p>
 <h4 id="s-fb-approval">Supervisor approval on the FB POS<a class="man-hash" href="#s-fb-approval" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
-<p>A sale on the FB POS that needs a supervisor's approval asks for it on the FB POS itself, in the same <strong>Supervisor approval</strong> box as the POS Register. The supervisor can type their username and password there, or, when they are away, generate a one-time code on <a href="#pg-pos-approval_codes">Approval Codes</a> with <strong>On which page</strong> set to <strong>FB POS</strong> (or to <strong>Any page where I may approve</strong>).</p>
+<p>A sale on the FB POS that needs a supervisor's approval (a discount, for example) asks for it on the FB POS itself, in the same <strong>Supervisor approval</strong> box as the POS Register. The supervisor can type their username and password there, or, when they are away, generate a one-time code on <a href="#pg-pos-approval_codes">Approval Codes</a> with <strong>On which page</strong> set to <strong>FB POS</strong> (or to <strong>Any page where I may approve</strong>).</p>
 <ul>
 <li>A supervisor whose role may <strong>Approve</strong> on the FB POS, or on the POS Register, may approve on the FB POS.</li>
 <li>A code generated for the POS Register is not accepted on the FB POS, and a code for the FB POS is not accepted on the POS Register. The cashier sees "That approval code is for POS Register, not for this page." and the code stays open; the supervisor generates a code for the FB POS instead.</li>
@@ -496,6 +508,10 @@
 <tr>
 <td><strong>Opening cash float</strong></td>
 <td>The change fund placed in the drawer. 2000.00 by default.</td>
+</tr>
+<tr>
+<td><strong>Memo</strong> (optional)</td>
+<td>A note for the shift, for example "Covering for the morning cashier". It may be left empty. It is shown on the current shift, on the shift's own page, in the list with <strong>Display memo</strong>, and in the <a href="#pg-rpt-pos_shift_times">Cashier Opening and Closing Date/Time Report</a>.</td>
 </tr>
 </tbody>
 </table></div>
@@ -555,8 +571,8 @@
 <h4 id="s-step-by-step-open-a-shift">Step by step: open a shift<a class="man-hash" href="#s-step-by-step-open-a-shift" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <ol>
 <li>Open <strong>Point of Sale &gt; Shifts, Cash Drops &amp; Readings</strong>.</li>
-<li>Choose the <strong>Terminal</strong>, check the <strong>Business date</strong> and type the <strong>Opening cash float</strong>.</li>
-<li>Click <strong>Open shift</strong>. The message "Shift opened. You can start selling." appears and the register opens.</li>
+<li>Choose the <strong>Terminal</strong>, check the <strong>Business date</strong> and type the <strong>Opening cash float</strong>. Type a <strong>Memo</strong> if you want one.</li>
+<li>Click <strong>Open shift</strong>. The message "Shift opened. You can start selling." appears and the register opens (the FB POS, when you came from it through <strong>Shift &amp; readings</strong> or <strong>Open a shift</strong> on the FB POS).</li>
 </ol>
 <h4 id="s-step-by-step-record-a-cash-drop">Step by step: record a cash drop<a class="man-hash" href="#s-step-by-step-record-a-cash-drop" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <ol>
@@ -593,7 +609,7 @@
 <h4 id="s-the-reading">The reading<a class="man-hash" href="#s-the-reading" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <p>An X-reading or Z-reading shows the company, TIN and terminal; <strong>X-READING</strong> or <strong>Z-READING #n</strong> (Z numbers run per terminal); the <strong>Business date</strong>, when it was <strong>Printed</strong> and <strong>By</strong> whom; <strong>First receipt</strong>, <strong>Last receipt</strong>, <strong>Sales count</strong>, <strong>Gross sales</strong>, <strong>Discounts</strong>, <strong>Returns</strong>, <strong>Voids</strong>, <strong>Net sales (net of VAT)</strong> and <strong>VAT</strong>; <strong>Opening cash float</strong>, the amount of each payment method, <strong>Cash drops</strong> and <strong>Expected cash in drawer</strong>. A Z-reading adds <strong>Counted cash</strong> and <strong>Over / (short)</strong>, and ends with "End of day - counters reset"; an X-reading ends with "Mid-shift reading - register not closed". <strong>Print</strong> prints it and <strong>Back</strong> returns to the shifts page. All readings are listed in the <a href="#pg-rpt-pos_readings">X- and Z-Reading Summary</a>.</p>
 <h4 id="s-recent-shifts-and-earlier-ones">Recent shifts, and earlier ones<a class="man-hash" href="#s-recent-shifts-and-earlier-ones" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
-<p>The table on the right lists the latest 30 shifts: <strong>Date</strong>, <strong>Terminal</strong>, <strong>Cashier</strong> (who opened it), <strong>Status</strong> (with "corrected" under it when the closing entries were corrected), <strong>Float</strong> (the opening cash float), <strong>Expected</strong>, <strong>Counted</strong> and <strong>Over/short</strong>. <strong>Correct</strong> (or <strong>Details</strong>) opens the shift, <strong>Z</strong> opens its Z-reading, and <strong>deposited</strong> opens the deposit that took its cash to the bank.</p>
+<p>The table on the right lists the latest 30 shifts: <strong>Date</strong>, <strong>Terminal</strong>, <strong>Cashier</strong> (who opened it, with "In" and the date and time it was opened, "Out" and the time it was closed, and "closed by" when another user closed it), <strong>Status</strong> (with "corrected" under it when the closing entries were corrected), <strong>Sales</strong> (the sales less returns recorded in the shift and the number of receipts, or "no sales"), <strong>Float</strong> (the opening cash float), <strong>Expected</strong>, <strong>Counted</strong> and <strong>Over/short</strong>. Tick <strong>Display memo</strong> above the table to show the <strong>Memo</strong> of each shift in a column right after the cashier. <strong>Correct</strong> (or <strong>Details</strong>) opens the shift, <strong>Z</strong> opens its Z-reading, and <strong>deposited</strong> opens the deposit that took its cash to the bank.</p>
 <p>To see the shifts of earlier days, use the boxes above the table:</p>
 <div class="table-responsive man-table"><table class="table table-sm">
 <thead>
@@ -619,12 +635,25 @@
 <td><strong>Terminal</strong>, <strong>Cashier</strong></td>
 <td>One counter, or one cashier.</td>
 </tr>
+<tr>
+<td><strong>Display memo</strong></td>
+<td>Ticked, the list shows the <strong>Memo</strong> column after <strong>Cashier</strong>. It stays ticked while you move between the pages of the list.</td>
+</tr>
 </tbody>
 </table></div>
 <p>Click <strong>Show</strong>. The heading says how many shifts were found for the dates, and a line under the table totals their floats, expected and counted cash and over/short. With more than 100 shifts, <strong>Earlier</strong> and <strong>Newer</strong> under the table move between the pages. <strong>Clear</strong> goes back to the latest shifts.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_shifts__filtered.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_shifts__filtered.jpg" alt="Shifts of September 2026 chosen with the date boxes, with their totals" width="603" height="413" loading="lazy" decoding="async"></a><figcaption>Shifts of September 2026 chosen with the date boxes, with their totals</figcaption></figure>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_shifts__memo.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_shifts__memo.jpg" alt="Shifts, Cash Drops &amp; Readings with Display memo ticked: the memo after the cashier, the opening and closing times, the sales of each shift, and the notice that the open shift is another cashier&#x27;s" width="1094" height="1536" loading="lazy" decoding="async"></a><figcaption>Shifts, Cash Drops &amp; Readings with Display memo ticked: the memo after the cashier, the opening and closing times, the sales of each shift, and the notice that the open shift is another cashier&#x27;s</figcaption></figure>
+<h4 id="sec-shift-whose-sales">Whose shift a sale goes to<a class="man-hash" href="#sec-shift-whose-sales" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>A terminal has one open shift at a time, and every sale made on the terminal (POS Register or FB POS) goes to that shift, whoever opened it. So when a cashier sells while another cashier's shift is still open on the terminal, or while a shift was left open from an earlier day, the sales and their cash are counted in that other shift and in its closing. The cashier's own shift, opened afterwards, then shows <strong>no sales</strong>, an <strong>Expected</strong> cash of just the float (or 0.00), and the whole count as an over.</p>
+<p>To keep this from happening:</p>
+<ul>
+<li>The POS Register, the FB POS and the current shift say so plainly: "The shift open on this terminal is Ella Ramos's, opened 11/13/2026 08:00 AM ... Every sale made now is counted in that shift and in its closing, not in a shift of your own." A shift left open from before yesterday says "... was never closed. Close it on Shifts, Cash Drops &amp; Readings, then open the shift for today."</li>
+<li>Close the register at the end of every shift, and open a new shift before the next cashier starts.</li>
+</ul>
+<p>To find where a cashier's sales went, open the shift that was open on the terminal at the time (its line shows the <strong>Sales</strong>): the shift's page lists the <strong>Sales recorded in this shift, by cashier</strong>, with each cashier's receipts, first and last sale and the sales less returns. <a href="#pg-pos-receipts">POS Receipts, Returns &amp; Voids</a> for the cashier and day shows the receipts themselves.</p>
 <h4 id="s-a-shift-and-its-figures">A shift and its figures<a class="man-hash" href="#s-a-shift-and-its-figures" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
-<p><strong>Details</strong> on a line of the recent shifts opens the shift: its <strong>Terminal</strong>, <strong>Cashier</strong>, <strong>Business date</strong>, <strong>Opening cash float</strong>, when it was <strong>Opened</strong> and <strong>Closed</strong> and by whom, when it was <strong>Last corrected</strong>, the <strong>Cash to deposit</strong> (counted cash less the float plus the drops), and links to its <strong>Cash over/short entry</strong> and the deposit. <strong>The figures of the shift</strong> are the same lines as the current shift's, with the <strong>Cash counted</strong> and the <strong>Over / (short)</strong> of a closed shift, and the list of its cash drops. <strong>Z-reading</strong> at the top prints the reading again.</p>
+<p><strong>Details</strong> on a line of the recent shifts opens the shift: its <strong>Terminal</strong>, <strong>Cashier</strong>, <strong>Business date</strong>, <strong>Opening cash float</strong>, when it was <strong>Opened</strong> and <strong>Closed</strong> and by whom, when it was <strong>Last corrected</strong>, the <strong>Cash to deposit</strong> (counted cash less the float plus the drops), and links to its <strong>Cash over/short entry</strong> and the deposit. <strong>Sales recorded in this shift, by cashier</strong> lists each user who rang up a sale in the shift: <strong>Receipts</strong>, the <strong>First and last</strong> sale and the <strong>Sales less returns</strong>; a shift without a sale says so, and why that can happen (see <a href="#sec-shift-whose-sales">Whose shift a sale goes to</a>). The <strong>Memo</strong> typed when the shift was opened is shown with the other facts. <strong>The figures of the shift</strong> are the same lines as the current shift's, with the <strong>Cash counted</strong> and the <strong>Over / (short)</strong> of a closed shift, and the list of its cash drops. <strong>Z-reading</strong> at the top prints the reading again.</p>
 <h4 id="sec-shift-correction">Correcting the closing entries<a class="man-hash" href="#sec-shift-correction" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <p>When the cashier entered a wrong figure (a float of 1,000 typed as 2,000, a cash drop not recorded or recorded twice, a count of 5,717 typed instead of 5,771), the closing entries of the shift can be corrected afterwards, and the journal entry follows them. It needs the <strong>Edit</strong> right on this page: administrators and POS supervisors have it, cashiers do not, and they see <strong>Details</strong> instead of <strong>Correct</strong>.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_shifts__shift.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_shifts__shift.jpg" alt="A closed shift with the Correct the closing entries form: the cash counted changed, the expected cash and the over/short worked out again" width="1094" height="963" loading="lazy" decoding="async"></a><figcaption>A closed shift with the Correct the closing entries form: the cash counted changed, the expected cash and the over/short worked out again</figcaption></figure>
@@ -992,6 +1021,59 @@
 <li>Open each item and upload its picture under <strong>FB POS</strong>.</li>
 <li>Click <strong>Open the FB POS</strong> to check the screen.</li>
 </ol>
+<h2 id="pg-pos-promos">Promos<a class="man-hash" href="#pg-pos-promos" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
+<p>Promos give free items on the <a href="#pg-pos-fb">FB POS</a>, such as "if the customer buys 25 of a product, give 1 free". Each promo says how many are bought, how many are given free, which items it counts and which item is given.</p>
+<p><strong>Where to find it:</strong> Point of Sale &gt; Promos (under Setup). The roles that may open FB POS Menu &amp; Groups may open it, with the same rights.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_promos__form.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_promos__form.jpg" alt="Promos: a promo being edited, and the list with its states" width="1094" height="770" loading="lazy" decoding="async"></a><figcaption>Promos: a promo being edited, and the list with its states</figcaption></figure>
+<h4 id="s-promo-fields">Fields<a class="man-hash" href="#s-promo-fields" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<div class="table-responsive man-table"><table class="table table-sm">
+<thead>
+<tr>
+<th>Field</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Name</strong></td>
+<td>Shown on the FB POS beside each free item and listed under the order as a promo of the day, for example "Buy 25 Double Burgers, get 1 free".</td>
+</tr>
+<tr>
+<td><strong>Buy</strong>, <strong>Free</strong></td>
+<td>For every <strong>Buy</strong> items bought, <strong>Free</strong> items are given. With 25 and 1: 25 give 1, 50 give 2, 24 give none.</td>
+</tr>
+<tr>
+<td><strong>Counts</strong></td>
+<td><strong>One item</strong> (choose the <strong>Item</strong>), <strong>Every item of a category</strong> (choose the <strong>Category</strong>) or <strong>Every item on the FB POS</strong>. Each item on the order is counted on its own: with a category promo, 25 burgers and 25 cheeseburgers each give their own free item; 20 of one and 5 of another give none. Two lines of the same item are counted together.</td>
+</tr>
+<tr>
+<td><strong>Item given free</strong></td>
+<td><strong>The same item</strong> (a free burger for the burgers), or <strong>Another item</strong> (choose the <strong>Free item</strong>, for example an iced tea). An item group can be given too.</td>
+</tr>
+<tr>
+<td><strong>From</strong>, <strong>To</strong> (optional)</td>
+<td>The days the promo runs. Empty: every day.</td>
+</tr>
+<tr>
+<td><strong>Order</strong></td>
+<td>When more than one promo counts an item, the first one in this order (lower numbers first) is the one that applies to it.</td>
+</tr>
+<tr>
+<td><strong>Active</strong></td>
+<td>Cleared, the promo gives nothing until it is ticked again.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The list shows each promo with its rule ("Buy 25, get 1 free"), what it counts, the free item, the days it runs, its state (<strong>Running</strong>, <strong>Not started</strong>, <strong>Ended</strong> or <strong>Inactive</strong>) and the number of <strong>Sales</strong> it gave free items on. <strong>Edit</strong> changes a promo; the bin deletes a promo that never gave a free item. A promo that did can only be made inactive, so the sales keep the promo they were given by ("... gave free items on 3 sale lines, so it can only be made inactive"). Every promo added, changed or deleted is in the audit trail.</p>
+<h4 id="s-promo-step-by-step">Step by step: set up "buy 25, get 1 free"<a class="man-hash" href="#s-promo-step-by-step" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<ol>
+<li>Open Point of Sale &gt; Promos and click <strong>New promo</strong>.</li>
+<li>Type the <strong>Name</strong>, <strong>Buy</strong> 25 and <strong>Free</strong> 1.</li>
+<li>Choose what it <strong>Counts</strong>: one item, a category or every item on the FB POS.</li>
+<li>Keep <strong>The same item</strong>, or choose <strong>Another item</strong> and the free item.</li>
+<li>Leave the dates empty for every day, keep <strong>Active</strong> ticked and click <strong>Add promo</strong>.</li>
+<li>Open the FB POS and put 25 of the item on an order: the free item appears under it at 0.00.</li>
+</ol>
 <h2 id="s-point-of-sale-reports">Point of Sale reports<a class="man-hash" href="#s-point-of-sale-reports" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
 <p>The POS reports are under <strong>Point of Sale &gt; Reports</strong>. They use the common report tools (<strong>Refresh</strong>, <strong>Columns</strong>, <strong>Print</strong>, <strong>Save as PDF</strong>, <strong>Export to spreadsheet</strong>, <strong>Email link</strong>, <strong>Modify Report</strong>, <strong>Memorize</strong>, and clicking a figure to see its detail), explained in <a href="manual.php?c=home-and-reports#sec-reports">Working with reports</a>. Most of them can be narrowed to a <strong>Site</strong>, <strong>Terminal</strong> and <strong>Cashier</strong>. Unless a report says otherwise, voided and suspended sales are left out and returns are deducted. Cost and margin columns are shown only to users who may view costs.</p>
 <h4 id="s-pos-reports-registers">The POS Register and the FB POS in the reports<a class="man-hash" href="#s-pos-reports-registers" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
@@ -1041,8 +1123,44 @@
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; X- and Z-Reading Summary.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_readings__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_readings__report.jpg" alt="X- and Z-Reading Summary for September 2026 with an X-reading and Z-reading #1" width="1094" height="638" loading="lazy" decoding="async"></a><figcaption>X- and Z-Reading Summary for September 2026 with an X-reading and Z-reading #1</figcaption></figure>
 <p>Filters: <strong>Dates</strong> (the business date; default <strong>This month</strong>) and <strong>Terminal</strong>. Columns: <strong>Date</strong>, <strong>Reading</strong> (X, or Z with its number; click it to print the reading again), <strong>Terminal</strong>, <strong>Receipts</strong> (first to last), <strong>Gross</strong>, <strong>Discounts</strong>, <strong>Returns</strong>, <strong>Voids</strong>, <strong>Net</strong>, <strong>VAT</strong>, <strong>Expected cash</strong>, <strong>Counted</strong>, <strong>Over/(short)</strong> and <strong>By</strong>. Use it to check that every business day has its Z-reading and to follow the cash differences.</p>
+<h3 id="pg-rpt-pos_shift_times">Cashier Opening and Closing Date/Time Report<a class="man-hash" href="#pg-rpt-pos_shift_times" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
+<p>The date and time each cashier opened a shift and closed it, with the hours in between, so the hours rendered at the counter can be checked.</p>
+<p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; Cashier Opening and Closing Date/Time Report. It is given to the roles that may open the X- and Z-Reading Summary.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_shift_times__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_shift_times__report.jpg" alt="Cashier Opening and Closing Date/Time Report for October to December 2026" width="1094" height="717" loading="lazy" decoding="async"></a><figcaption>Cashier Opening and Closing Date/Time Report for October to December 2026</figcaption></figure>
+<p>Filters: <strong>Dates</strong> with <strong>From</strong> and <strong>To</strong> (the days the shifts were opened; default <strong>This month</strong>), <strong>Cashier name</strong>, <strong>Terminal</strong> and <strong>Class</strong> (the class of the terminal; <strong>Unclassified</strong> for terminals without one). Columns:</p>
+<div class="table-responsive man-table"><table class="table table-sm">
+<thead>
+<tr>
+<th>Column</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Cashier Name</strong></td>
+<td>Who opened the shift. Click it to open the shift.</td>
+</tr>
+<tr>
+<td><strong>Opening Date/Time</strong></td>
+<td>When the shift was opened.</td>
+</tr>
+<tr>
+<td><strong>Closing Date/Time</strong></td>
+<td>When the register was closed (Z-reading), with "(by ...)" when another user closed it; <strong>Still open</strong> for a shift not closed yet.</td>
+</tr>
+<tr>
+<td><strong>Hours Rendered</strong></td>
+<td>The hours from opening to closing, in hours and hundredths: 8.50 is eight and a half hours, 9.05 is nine hours and three minutes. Empty for a shift still open.</td>
+</tr>
+<tr>
+<td><strong>Terminal</strong>, <strong>Class</strong></td>
+<td>The counter and its class.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The <strong>TOTAL</strong> line gives the number of shifts and the hours. The shifts are listed by cashier, then by opening time. <strong>Columns</strong> can add the <strong>Business date</strong> and the <strong>Memo</strong> of each shift.</p>
 <h3 id="pg-rpt-pos_discount_log">POS Discount Log<a class="man-hash" href="#pg-rpt-pos_discount_log" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
-<p>Every discounted line sold at a counter, with who gave it and who approved it.</p>
+<p>Every discounted line sold at a counter (on the POS Register and the FB POS), with who gave it and who approved it.</p>
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Discount Log.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_discount_log__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_discount_log__report.jpg" alt="POS Discount Log with a 5% discount on LAP-001" width="1094" height="521" loading="lazy" decoding="async"></a><figcaption>POS Discount Log with a 5% discount on LAP-001</figcaption></figure>
 <p>Filters: <strong>Dates</strong> (default <strong>This month</strong>), <strong>Terminal</strong> and <strong>User</strong>. Columns: <strong>Time</strong>, <strong>Receipt</strong> (click to open), <strong>Terminal</strong>, <strong>Cashier</strong>, <strong>Item</strong>, <strong>Qty</strong>, <strong>Price</strong>, <strong>Disc %</strong>, <strong>Discount</strong> and <strong>Approved by</strong> (empty when the discount was within the cashier's limit). Charge sales made at a counter are included.</p>

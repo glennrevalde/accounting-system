@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 final class Schema
 {
-    private const FLAG = 'schema_ok_2027_04_15';
+    private const FLAG = 'schema_ok_2027_04_22';
 
     /**
      * file => one cheap probe.
@@ -144,6 +144,11 @@ final class Schema
         'database/migrations/2027_04_15_fb_pos_reports.sql' =>
             ['SELECT (SELECT COUNT(*) FROM pages WHERE page_key = \'rpt.pos_fb_sales_item_group\')
                    + (SELECT COUNT(pos_screen) FROM transactions WHERE 1 = 0)', 1],
+        // v53: the shift memo, the promos (the query fails without them) and their two pages
+        'database/migrations/2027_04_22_shift_memo_promos.sql' =>
+            ['SELECT (SELECT COUNT(*) FROM pages WHERE page_key IN (\'pos.promos\', \'rpt.pos_shift_times\'))
+                   + (SELECT COUNT(memo) FROM pos_shifts WHERE 1 = 0) + (SELECT COUNT(promo_id) FROM transaction_lines WHERE 1 = 0)
+                   + (SELECT COUNT(*) FROM pos_promos WHERE 1 = 0)', 2],
     ];
 
     private static ?array $pending = null;

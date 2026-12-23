@@ -128,6 +128,10 @@ function parse_item_lines(array $rows, string $mode, array $ctx = []): array
         if ($base['id'] === null) {
             unset($base['id']);
         }
+        // v53: a free item of an FB POS promo keeps its promo (the line is sold at zero)
+        if (!empty($r['promo_id']) && Promo::ready()) {
+            $base['promo_id'] = (int)$r['promo_id'];
+        }
         // v43: production and expiry dates of the line (items that keep them, when tracking is on)
         // (with tracking off the dates are left out, so editing an older document keeps the dates it has)
         if (!empty($ctx['lots']) && Lots::on() && $itemId) {

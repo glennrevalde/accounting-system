@@ -536,6 +536,81 @@ Report::define('pos_sales_txn', [
     },
 ]);
 
+// ------------------------------------------------------------------ v53: Cashier Opening and Closing Date/Time Report
+
+/**
+ * Every shift opened in the period: the cashier, when the shift was opened and closed, the hours between (the hours
+ * rendered), the terminal and its class. Filters: the dates the shifts were opened, the cashier, the terminal and the
+ * class (the class of the terminal).
+ */
+function pos_shift_times(array $f): array
+{
+    $p = ['f' => $f['from'] . ' 00:00:00', 't' => $f['to'] . ' 23:59:59'];
+    $memo = Pos::memoReady() ? 's.memo' : 'NULL AS memo';
+    $sql = "SELECT s.id, s.opened_at, s.closed_at, s.business_date, s.status, $memo, t.name AS terminal, t.code AS terminal_code, t.class_id,
+                   COALESCE(NULLIF(u.full_name, ''), u.username) AS cashier, cb.full_name AS closed_name, s.closed_by, s.cashier_id
+              FROM pos_shifts s JOIN pos_terminals t ON t.id = s.terminal_id JOIN users u ON u.id = s.cashier_id LEFT JOIN users cb ON cb.id = s.closed_by
+             WHERE s.opened_at BETWEEN :f AND :t";
+    if (!empty($f['cashier_id']) && ctype_digit((string)$f['cashier_id'])) {
+        $sql .= ' AND s.cashier_id = :c';
+        $p['c'] = (int)$f['cashier_id'];
+    }
+    if (!empty($f['shift_terminal']) && ctype_digit((string)$f['shift_terminal'])) {
+        $sql .= ' AND s.terminal_id = :term';
+        $p['term'] = (int)$f['shift_terminal'];
+    }
+    if (Classes::ready()) {
+        $cls = ctype_digit((string)($f['shift_class'] ?? '')) ? (int)$f['shift_class'] : null;
+        [$csql, $cp] = Classes::sqlFilter($cls ?: null, 't', 'stclass');
+        $sql .= $csql;
+        $p += $cp;
+    }
+    [$sf, $sp] = Access::siteFilter('t.site_id', 'sts');
+    $classes = Classes::ready() ? DB::pairs('SELECT id, name FROM classes') : [];
+    $rows = [];
+    $hours = 0.0;
+    $open = 0;
+    foreach (DB::all($sql . $sf . ' ORDER BY cashier, s.opened_at', $p + $sp) as $r) {
+        $h = $r['closed_at'] ? round((strtotime((string)$r['closed_at']) - strtotime((string)$r['opened_at'])) / 3600, 2) : null;
+        if ($h !== null) {
+            $hours += $h;
+        } else {
+            $open++;
+        }
+        $rows[] = [
+            'cashier' => $r['cashier'], 'opened' => fdatetime($r['opened_at']),
+            'closed' => $r['closed_at'] ? fdatetime($r['closed_at']) . ((int)$r['closed_by'] && (int)$r['closed_by'] !== (int)$r['cashier_id'] && $r['closed_name'] ? ' (by ' . $r['closed_name'] . ')' : '') : 'Still open',
+            'hours' => $h ?? '', 'terminal' => $r['terminal'], 'class' => $r['class_id'] ? ($classes[$r['class_id']] ?? '') : '',
+            'business_date' => $r['business_date'], 'memo' => (string)($r['memo'] ?? ''),
+            '_links' => ['cashier' => Report::link('pos.shifts', ['a' => 'shift', 'id' => $r['id']])],
+        ];
+    }
+    return [
+        'columns' => [
+            ['key' => 'cashier', 'label' => 'Cashier Name'], ['key' => 'opened', 'label' => 'Opening Date/Time'], ['key' => 'closed', 'label' => 'Closing Date/Time'],
+            ['key' => 'hours', 'label' => 'Hours Rendered', 'type' => 'money'], ['key' => 'terminal', 'label' => 'Terminal'], ['key' => 'class', 'label' => 'Class'],
+            ['key' => 'business_date', 'label' => 'Business date', 'type' => 'date', 'optional' => true], ['key' => 'memo', 'label' => 'Memo', 'optional' => true],
+        ],
+        'rows' => $rows,
+        'totals' => ['cashier' => 'TOTAL (' . count($rows) . ' shift' . (count($rows) === 1 ? '' : 's') . ')', 'hours' => round($hours, 2)],
+        'notes' => 'The shifts opened in the period, with the hours from opening to closing (2.50 = two and a half hours). The class is the class of the terminal.'
+            . ($open ? ' ' . $open . ' shift' . ($open === 1 ? ' is' : 's are') . ' still open and ' . ($open === 1 ? 'has' : 'have') . ' no hours yet.' : '') . ' Click a cashier to open the shift.',
+    ];
+}
+
+Report::define('pos_shift_times', [
+    'filters' => ['range'],
+    'default_dates' => 'this_month',
+    'sortable' => false,
+    // the filters in the order asked for: the dates, the cashier, the terminal, the class (of the terminal)
+    'extra_filters' => [
+        'cashier_id' => ['Cashier name', fn() => DB::pairs("SELECT DISTINCT u.id, COALESCE(NULLIF(u.full_name, ''), u.username) FROM pos_shifts s JOIN users u ON u.id = s.cashier_id ORDER BY 2"), 'All cashiers'],
+        'shift_terminal' => ['Terminal', fn() => DB::pairs("SELECT id, CONCAT(code, ' - ', name) FROM pos_terminals ORDER BY code"), 'All terminals'],
+        'shift_class' => ['Class', fn() => Classes::ready() ? Classes::filterOptions() : [], 'All classes'],
+    ],
+    'run' => fn(array $f) => pos_shift_times($f),
+]);
+
 // ------------------------------------------------------------------ v52: FB POS Sales by Item & Item Group
 
 /**

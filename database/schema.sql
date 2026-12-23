@@ -733,8 +733,10 @@ CREATE TABLE transaction_lines (
   group_qty       DECIMAL(15,4) NULL,                     -- groups sold on the line's group
   group_rate      DECIMAL(15,4) NULL,                     -- price of one group
   group_role      VARCHAR(10)  NULL,                      -- member = an item of the group, variance = group price less consolidated price
+  promo_id        INT UNSIGNED NULL,                      -- v53: the promo (pos_promos) that gave this line free
   KEY ix_tl_txn (txn_id),
   KEY ix_tl_group (group_item_id),
+  KEY ix_tl_promo (promo_id),
   KEY ix_tl_item (item_id),
   KEY ix_tl_ref (ref_txn_id),
   KEY ix_tl_shift (pos_shift_id),
@@ -867,6 +869,27 @@ CREATE TABLE fb_pos_groups (
   is_active   TINYINT(1)   NOT NULL DEFAULT 1,
   created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_fb_group_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- FB POS promos (v53, Point of Sale > Promos)
+DROP TABLE IF EXISTS pos_promos;
+CREATE TABLE pos_promos (
+  id            INT UNSIGNED  NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name          VARCHAR(80)   NOT NULL,
+  buy_qty       DECIMAL(15,4) NOT NULL DEFAULT 1,       -- how many of an item the customer buys
+  free_qty      DECIMAL(15,4) NOT NULL DEFAULT 1,       -- how many are given free for each buy_qty
+  applies_to    VARCHAR(10)   NOT NULL DEFAULT 'item',  -- item, category or all (every item on the FB POS)
+  item_id       INT UNSIGNED  NULL,                     -- applies_to = item
+  category_id   INT UNSIGNED  NULL,                     -- applies_to = category
+  free_item_id  INT UNSIGNED  NULL,                     -- the item given free; empty = the same item
+  date_from     DATE          NULL,
+  date_to       DATE          NULL,
+  is_active     TINYINT(1)    NOT NULL DEFAULT 1,
+  sort_order    INT           NOT NULL DEFAULT 0,
+  created_by    INT UNSIGNED  NULL,
+  created_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME      NULL,
+  KEY ix_promo_active (is_active, sort_order)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- General ledger (generated automatically by the posting engine)
@@ -1231,6 +1254,7 @@ CREATE TABLE pos_shifts (
   business_date  DATE         NOT NULL,
   opened_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   opening_float  DECIMAL(15,2) NOT NULL DEFAULT 0,
+  memo           VARCHAR(255) NULL,           -- v53: an optional note typed when the shift is opened
   closed_at      DATETIME     NULL,
   expected_cash  DECIMAL(15,2) NULL,
   counted_cash   DECIMAL(15,2) NULL,

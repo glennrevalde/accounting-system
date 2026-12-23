@@ -73,11 +73,19 @@ if (is_post()) {
                 fail('A shift is already open on this terminal.');
             }
             $float = r2(pnum('opening_float'));
-            $sid = DB::insert('pos_shifts', ['terminal_id' => $tid, 'cashier_id' => Auth::id(), 'business_date' => pdate('business_date', today()), 'opening_float' => $float]);
+            $row = ['terminal_id' => $tid, 'cashier_id' => Auth::id(), 'business_date' => pdate('business_date', today()), 'opening_float' => $float];
+            // v53: an optional memo for the shift
+            $memo = mb_substr(trim((string)p('memo')), 0, 255);
+            if (Pos::memoReady()) {
+                $row['memo'] = $memo !== '' ? $memo : null;
+            }
+            $sid = DB::insert('pos_shifts', $row);
             $_SESSION['pos_terminal_id'] = $tid;
-            Audit::log('shift_open', 'pos', 'shift', $sid, $terms[$tid]['name'], ['amount' => $float, 'terminal_id' => $tid, 'site_id' => $terms[$tid]['site_id'], 'reason' => 'Opening float ' . money($float)]);
+            Audit::log('shift_open', 'pos', 'shift', $sid, $terms[$tid]['name'], ['amount' => $float, 'terminal_id' => $tid, 'site_id' => $terms[$tid]['site_id'],
+                'reason' => 'Opening float ' . money($float) . ($memo !== '' ? '. Memo: ' . $memo : '')]);
             flash('success', 'Shift opened. You can start selling.');
-            redirect(url('pos.register'));
+            // v53: back to the FB POS when the shift was opened from it
+            redirect(url(p('back') === 'pos.fb' && Access::page('pos.fb') ? 'pos.fb' : 'pos.register'));
         }
         if ($do === 'correct') {
             // correcting what the cashier entered when the register was closed (any terminal's closed shift)
@@ -221,6 +229,12 @@ if ($a === 'shift') {
     $deposited = $dep && (int)$dep['is_voided'] === 0;
     $canCorrect = $sh['status'] === 'closed' && Access::can($pageKey, 'edit');
     $history = DB::all("SELECT created_at, username, reason, changes, approved_by FROM audit_trail WHERE record_type = 'shift' AND record_id = :id AND action = 'shift_correct' ORDER BY id DESC", ['id' => $sh['id']]);
+    // v53: who rang up the sales of the shift (a terminal's sales go to its open shift, whoever opened it)
+    $byCashier = DB::all("SELECT COALESCE(NULLIF(u.full_name, ''), u.username) AS name, COUNT(*) AS n, MIN(t.created_at) AS first_at, MAX(t.created_at) AS last_at,
+                                 SUM(CASE WHEN t.txn_type = 'pos_return' THEN -t.total ELSE t.total END) AS total
+                            FROM transactions t JOIN users u ON u.id = t.created_by
+                           WHERE t.pos_shift_id = :s AND t.txn_type IN ('pos_sale','pos_return') AND t.is_voided = 0 AND t.status <> 'suspended'
+                           GROUP BY u.id, u.full_name, u.username ORDER BY first_at", ['s' => $sh['id']]);
     // what came into the drawer apart from the float and the drops (cash sales, cash account payments)
     $cashIn = r2($sum['expected_cash'] - (float)$sh['opening_float'] + $sum['cash_drops']);
     layout_start('Shift: ' . $sh['terminal'] . ', ' . fdate($sh['business_date']), ['actions' => btn_link(url($pageKey), 'All shifts', 'btn-outline-secondary', 'arrow-left')
@@ -237,6 +251,7 @@ if ($a === 'shift') {
             <div><span>Business date</span><strong><?= h(fdate($sh['business_date'])) ?></strong></div>
             <div><span>Opening cash float</span><strong><?= money($sh['opening_float']) ?></strong></div>
             <div><span>Opened</span><strong><?= h(fdatetime($sh['opened_at'])) ?></strong></div>
+            <?php if (!empty($sh['memo'])): ?><div class="shift-fact-wide"><span>Memo</span><strong><?= h($sh['memo']) ?></strong></div><?php endif; ?>
             <div><span><?= $sh['status'] === 'closed' ? 'Closed' : 'Status' ?></span><strong><?= $sh['status'] === 'closed' ? h(fdatetime($sh['closed_at'])) . ($sh['closed_name'] ? ', ' . h($sh['closed_name']) : '') : 'Open' ?></strong></div>
             <?php if ($sh['corrected_at']): ?><div><span>Last corrected</span><strong><?= h(fdatetime($sh['corrected_at'])) ?>, <?= h($sh['corrected_name']) ?></strong></div><?php endif; ?>
             <?php if ($os): ?><div><span>Cash over/short entry</span><strong><?= Txn::link(['id' => $os['id'], 'txn_type' => $os['txn_type'], 'txn_no' => $os['txn_no']], $os['txn_no'] . ((int)$os['is_voided'] ? ' (void)' : '')) ?></strong></div><?php endif; ?>
@@ -244,6 +259,15 @@ if ($a === 'shift') {
             <?php if ($dep): ?><div><span>Deposited</span><strong><?= Txn::link(['id' => $dep['id'], 'txn_type' => $dep['txn_type'], 'txn_no' => $dep['txn_no']], $dep['txn_no'] . ((int)$dep['is_voided'] ? ' (void)' : '')) ?></strong></div><?php endif; ?>
           </div>
         </div></div>
+        <div class="card mb-3"><div class="card-header fw-semibold">Sales recorded in this shift, by cashier</div>
+          <?php if ($byCashier): ?>
+          <div class="table-responsive"><table class="table table-sm mb-0 shift-by-cashier">
+            <thead><tr><th>Cashier</th><th class="num">Receipts</th><th>First and last</th><th class="num">Sales less returns</th></tr></thead>
+            <tbody><?php foreach ($byCashier as $bc): ?><tr><td><?= h($bc['name']) ?></td><td class="num"><?= (int)$bc['n'] ?></td>
+              <td class="small"><?= h(fdatetime($bc['first_at'])) ?><br><?= h(fdatetime($bc['last_at'])) ?></td><td class="num"><?= money($bc['total']) ?></td></tr><?php endforeach; ?></tbody>
+          </table></div>
+          <?php else: ?><div class="card-body small text-muted">No sale was recorded in this shift. Sales go to the shift open on the terminal at the time of the sale, whoever opened it: if this cashier sold while another shift was open on the terminal, the sales are in that shift.</div><?php endif; ?>
+        </div>
         <div class="card"><div class="card-header fw-semibold">The figures of the shift</div><div class="card-body">
           <?= shift_summary_table($sum, $sh['status'] === 'closed' ? $sh : null) ?>
           <?php if ($shDrops): ?>
@@ -336,6 +360,8 @@ $hf = [
     'from' => gdate('from', ''), 'to' => gdate('to', ''), 'terminal' => gint('terminal_id'), 'cashier' => gint('cashier_id'),
     'status' => in_array(g('status'), ['open', 'closed', 'to_deposit', 'deposited', 'corrected'], true) ? g('status') : '',
 ];
+// v53: Display memo shows the memo of each shift after the cashier
+$showMemo = Pos::memoReady() && g('memo') === '1';
 if ($hf['from'] !== '' && $hf['to'] !== '' && $hf['from'] > $hf['to']) {
     [$hf['from'], $hf['to']] = [$hf['to'], $hf['from']];
 }
@@ -361,18 +387,29 @@ if ($hf['cashier']) {
 $hWhere[] = ['open' => "s.status = 'open'", 'closed' => "s.status = 'closed'", 'corrected' => 's.corrected_at IS NOT NULL',
     'to_deposit' => "s.status = 'closed' AND (s.deposit_txn_id IS NULL OR EXISTS (SELECT 1 FROM transactions dv WHERE dv.id = s.deposit_txn_id AND dv.is_voided = 1))",
     'deposited' => 'EXISTS (SELECT 1 FROM transactions dv WHERE dv.id = s.deposit_txn_id AND dv.is_voided = 0)'][$hf['status']] ?? '1 = 1';
-$hSql = ' FROM pos_shifts s JOIN pos_terminals t ON t.id = s.terminal_id JOIN users u ON u.id = s.cashier_id WHERE ' . implode(' AND ', $hWhere);
+$hSql = ' FROM pos_shifts s JOIN pos_terminals t ON t.id = s.terminal_id JOIN users u ON u.id = s.cashier_id LEFT JOIN users cbu ON cbu.id = s.closed_by WHERE ' . implode(' AND ', $hWhere);
 $hCount = (int)DB::value('SELECT COUNT(*)' . $hSql, $hp);
 $hPer = $hFiltered ? 100 : 30;
 $hPage = max(1, (int)(gint('pg') ?? 1));
 $hPages = max(1, (int)ceil($hCount / $hPer));
 $hPage = min($hPage, $hPages);
 $history = DB::all(
-    'SELECT s.*, t.name AS terminal, u.full_name, (SELECT id FROM pos_readings r WHERE r.shift_id = s.id AND r.reading_type = \'Z\' LIMIT 1) AS z_id,
+    'SELECT s.*, t.name AS terminal, u.full_name, cbu.full_name AS closed_name, (SELECT id FROM pos_readings r WHERE r.shift_id = s.id AND r.reading_type = \'Z\' LIMIT 1) AS z_id,
             (SELECT is_voided FROM transactions dv WHERE dv.id = s.deposit_txn_id) AS dep_void' . $hSql
     . ' ORDER BY s.business_date DESC, s.id DESC LIMIT ' . (int)$hPer . ' OFFSET ' . (int)(($hPage - 1) * $hPer),
     $hp
 );
+// v53: the sales of each shift listed (receipts and sales less returns), so a shift without sales shows at once
+$hSales = [];
+if ($history) {
+    [$hin, $hip] = DB::in('hs', array_map(fn($r) => (int)$r['id'], $history));
+    foreach (DB::all("SELECT pos_shift_id, SUM(CASE WHEN txn_type = 'pos_sale' THEN 1 ELSE 0 END) AS n,
+                             SUM(CASE WHEN txn_type = 'pos_return' THEN -total ELSE total END) AS amt
+                        FROM transactions WHERE pos_shift_id IN $hin AND txn_type IN ('pos_sale','pos_return') AND is_voided = 0 AND status <> 'suspended'
+                       GROUP BY pos_shift_id", $hip) as $r) {
+        $hSales[(int)$r['pos_shift_id']] = $r;
+    }
+}
 $hTot = $hFiltered ? DB::row('SELECT COUNT(*) AS n, SUM(s.opening_float) AS flt, SUM(s.expected_cash) AS exp, SUM(s.counted_cash) AS cnt, SUM(s.over_short) AS os' . $hSql, $hp) : null;
 $hTerminals = DB::pairs("SELECT id, CONCAT(code, ' - ', name) FROM pos_terminals ORDER BY code");
 $hCashiers = DB::pairs('SELECT DISTINCT u.id, COALESCE(NULLIF(u.full_name, \'\'), u.username) FROM pos_shifts s JOIN users u ON u.id = s.cashier_id ORDER BY 2');
@@ -392,12 +429,19 @@ layout_start('Shifts, Cash Drops & Readings', ['actions' => page_link('pos.regis
       <?= select_field('terminal_id', 'Terminal', array_map(fn($t) => $t['code'] . ' - ' . $t['name'], $terminals), $terminal['id'] ?? '', ['class' => 'col-md-6']) ?>
       <?= input_field('business_date', 'Business date', today(), ['type' => 'date', 'class' => 'col-md-3']) ?>
       <?= input_field('opening_float', 'Opening cash float', '2000.00', ['class' => 'col-md-3']) ?>
+      <?php if (Pos::memoReady()): ?>
+      <div class="col-12"><label class="form-label" for="shiftMemo">Memo <span class="text-muted fw-normal">(optional)</span></label>
+        <input class="form-control" name="memo" id="shiftMemo" maxlength="255" value="<?= h(is_post() && p('do') === 'open' ? (string)p('memo') : '') ?>" placeholder="e.g. covering for the morning cashier"></div>
+      <?php endif; ?>
+      <?php if (g('back') === 'pos.fb' || p('back') === 'pos.fb'): ?><input type="hidden" name="back" value="pos.fb"><?php endif; ?>
       <div class="col-12"><button class="btn btn-primary" <?= $terminals ? '' : 'disabled' ?>>Open shift</button></div>
       <?php if (!$terminals): ?><div class="col-12 small text-danger">No terminal is assigned to you.</div><?php endif; ?>
     </div></form>
   <?php else: ?>
     <div class="card mb-3"><div class="card-header fw-semibold">Current shift: <?= h($terminal['name']) ?></div>
       <div class="card-body">
+        <?= Pos::shiftNotice($shift) ?>
+        <?php if (!empty($shift['memo'])): ?><div class="shift-memo mb-2"><i class="bi bi-chat-left-text"></i> <?= h($shift['memo']) ?></div><?php endif; ?>
         <div class="small text-muted mb-2">Opened <?= h(fdatetime($shift['opened_at'])) ?> by <?= h($shift['full_name']) ?>, opening cash float <strong><?= money($shift['opening_float']) ?></strong>
           <?php if (Access::page('rpt.pos_ending_inventory')): ?> <a class="ms-1" href="<?= h(url('rpt.pos_ending_inventory', ['shift_id' => $shift['id']])) ?>"><i class="bi bi-box-seam"></i> Ending inventory so far</a><?php endif; ?></div>
         <?= shift_summary_table($summary) ?>
@@ -449,16 +493,24 @@ layout_start('Shifts, Cash Drops & Readings', ['actions' => page_link('pos.regis
           <select class="form-select form-select-sm" name="terminal_id" id="sfTerm"><?= options($hTerminals, $hf['terminal'], 'All terminals') ?></select></div>
         <div class="col-6 col-md-4 col-xxl-3"><label class="form-label" for="sfCash">Cashier</label>
           <select class="form-select form-select-sm" name="cashier_id" id="sfCash"><?= options($hCashiers, $hf['cashier'], 'All cashiers') ?></select></div>
+        <?php if (Pos::memoReady()): ?><div class="col-6 col-md-4 col-xxl-3"><label class="form-check shift-memo-check mb-1"><input class="form-check-input" type="checkbox" name="memo" value="1"<?= $showMemo ? ' checked' : '' ?> onchange="this.form.submit()"> <span class="form-check-label">Display memo</span></label></div><?php endif; ?>
         <div class="col-12 col-md-4 col-xxl-3 d-flex gap-2"><button class="btn btn-sm btn-primary flex-fill"><i class="bi bi-funnel"></i> Show</button>
           <?php if ($hFiltered): ?><a class="btn btn-sm btn-outline-secondary" href="<?= h(url($pageKey)) ?>">Clear</a><?php endif; ?></div>
       </div>
     </form>
     <div class="table-responsive"><table class="table table-sm table-tight mb-0 shift-list">
-      <thead><tr><th>Date / terminal</th><th>Cashier</th><th>Status</th><th class="num">Float</th><th class="num">Expected</th><th class="num">Counted</th><th class="num">Over/short</th><th></th></tr></thead>
+      <thead><tr><th>Date / terminal</th><th>Cashier</th><?= $showMemo ? '<th>Memo</th>' : '' ?><th>Status</th><th class="num">Sales</th><th class="num">Float</th><th class="num">Expected</th><th class="num">Counted</th><th class="num">Over/short</th><th></th></tr></thead>
       <tbody>
-      <?php if (!$history): ?><tr><td colspan="8" class="text-muted text-center py-3"><?= $hFiltered ? 'No shift for these choices.' : 'No shift yet.' ?></td></tr><?php endif; ?>
+      <?php if (!$history): ?><tr><td colspan="<?= $showMemo ? 10 : 9 ?>" class="text-muted text-center py-3"><?= $hFiltered ? 'No shift for these choices.' : 'No shift yet.' ?></td></tr><?php endif; ?>
       <?php $canEndInv = Access::page('rpt.pos_ending_inventory'); $canCcs = CashCount::ready() && Access::page('rpt.pos_cash_count'); foreach ($history as $hsh): $hDeposited = $hsh['deposit_txn_id'] && (int)$hsh['dep_void'] === 0; ?>
-        <tr><td class="text-nowrap"><?= h(fdate($hsh['business_date'])) ?><div class="small text-muted"><?= h($hsh['terminal']) ?></div></td><td><?= h($hsh['full_name']) ?></td><td><?= status_badge($hsh['status'] === 'open' ? 'open' : 'closed') ?><?= $hsh['corrected_at'] ? '<div class="small text-muted">corrected</div>' : '' ?></td>
+        <tr><td class="text-nowrap"><?= h(fdate($hsh['business_date'])) ?><div class="small text-muted"><?= h($hsh['terminal']) ?></div></td><td class="shift-who"><?= h($hsh['full_name']) ?>
+            <div class="small text-muted text-nowrap">In <?= h(fdatetime($hsh['opened_at'])) ?></div>
+            <?php if ($hsh['closed_at']): ?><div class="small text-muted text-nowrap">Out <?= h(fdatetime($hsh['closed_at'])) ?></div><?php endif; ?>
+            <?php if ($hsh['closed_name'] && (int)$hsh['closed_by'] !== (int)$hsh['cashier_id']): ?><div class="small text-muted">closed by <?= h($hsh['closed_name']) ?></div><?php endif; ?></td>
+          <?= $showMemo ? '<td class="shift-memo-cell">' . h((string)($hsh['memo'] ?? '')) . '</td>' : '' ?>
+          <td><?= status_badge($hsh['status'] === 'open' ? 'open' : 'closed') ?><?= $hsh['corrected_at'] ? '<div class="small text-muted">corrected</div>' : '' ?></td>
+          <?php $hs = $hSales[(int)$hsh['id']] ?? null; ?>
+          <td class="num"><?= $hs ? money($hs['amt']) . '<div class="small text-muted">' . (int)$hs['n'] . ' receipt' . ((int)$hs['n'] === 1 ? '' : 's') . '</div>' : '<span class="text-muted small">no sales</span>' ?></td>
           <td class="num"><?= money($hsh['opening_float']) ?></td>
           <td class="num"><?= $hsh['expected_cash'] !== null ? money($hsh['expected_cash']) : '' ?></td><td class="num"><?= $hsh['counted_cash'] !== null ? money($hsh['counted_cash']) : '' ?></td>
           <td class="num <?= (float)$hsh['over_short'] < 0 ? 'neg' : '' ?>"><?= $hsh['over_short'] !== null ? money($hsh['over_short']) : '' ?></td>
@@ -470,11 +522,11 @@ layout_start('Shifts, Cash Drops & Readings', ['actions' => page_link('pos.regis
       <?php endforeach; ?>
       </tbody>
       <?php if ($hTot && $hTot['n'] > 0): ?>
-      <tfoot><tr class="fw-semibold"><td colspan="3"><?= (int)$hTot['n'] ?> shift(s)</td><td class="num"><?= money($hTot['flt']) ?></td><td class="num"><?= money($hTot['exp']) ?></td>
+      <tfoot><tr class="fw-semibold"><td colspan="<?= $showMemo ? 5 : 4 ?>"><?= (int)$hTot['n'] ?> shift(s)</td><td class="num"><?= money($hTot['flt']) ?></td><td class="num"><?= money($hTot['exp']) ?></td>
         <td class="num"><?= money($hTot['cnt']) ?></td><td class="num <?= (float)$hTot['os'] < 0 ? 'neg' : '' ?>"><?= money($hTot['os']) ?></td><td></td></tr></tfoot>
       <?php endif; ?>
     </table></div>
-    <?php if ($hPages > 1): $hq = array_filter(['from' => $hf['from'], 'to' => $hf['to'], 'dates' => $hPreset, 'terminal_id' => $hf['terminal'], 'cashier_id' => $hf['cashier'], 'status' => $hf['status']]); ?>
+    <?php if ($hPages > 1): $hq = array_filter(['from' => $hf['from'], 'to' => $hf['to'], 'dates' => $hPreset, 'terminal_id' => $hf['terminal'], 'cashier_id' => $hf['cashier'], 'status' => $hf['status'], 'memo' => $showMemo ? '1' : '']); ?>
     <div class="card-footer d-flex flex-wrap gap-2 align-items-center justify-content-between shift-pager">
       <span class="small text-muted">Page <?= $hPage ?> of <?= $hPages ?></span>
       <div class="d-flex gap-2">

@@ -99,10 +99,10 @@ layout_start('Change Item Prices', ['actions' => page_link('rpt.item_price_list'
   <?php foreach ($items as $it): $np = new_price($it, $basis, $how, $value, $round); $sel = !is_post() || in_array((string)$it['id'], (array)($_POST['items'] ?? []), true); ?>
     <tr><td><input type="checkbox" class="form-check-input cp-cb" name="items[]" value="<?= (int)$it['id'] ?>" <?= $sel ? 'checked' : '' ?>></td><?php [$c1, $c2] = item_vals($it['code'], $it['name']); ?><td><?= h($c1) ?></td><td><?= h($c2) ?></td><td class="small"><?= h($it['category']) ?></td>
       <?php if ($viewCosts): ?><td class="num"><?= money(cp_cost($it)) ?></td><?php endif; ?>
-      <td class="num"><?= $it['item_type'] === 'group' && (float)$it['sales_price'] <= 0 ? '<span class="small text-muted" title="No group price: the group sells at the prices of its items">Items\' prices</span>' : money($it['sales_price']) ?></td><td class="num <?= abs($np - (float)$it['sales_price']) > 0.004 ? 'fw-semibold text-primary' : '' ?>"><?= money($np) ?></td></tr>
+      <td class="num"><?= $it['item_type'] === 'group' && !ItemGroups::adopt() && (float)$it['sales_price'] <= 0 ? '<span class="small text-muted" title="No group price: the group sells at the prices of its items">Items\' prices</span>' : money($it['sales_price']) ?></td><td class="num <?= abs($np - (float)$it['sales_price']) > 0.004 ? 'fw-semibold text-primary' : '' ?>"><?= money($np) ?></td></tr>
   <?php endforeach; ?>
 </table></div></div>
-<p class="small text-muted mt-2">Changing a price does not change the value of stock already on hand. An item group's price is its group price; a group with no group price keeps selling at its items' prices when its price is adjusted, and gets a group price when it is set from cost.</p>
+<p class="small text-muted mt-2">Changing a price does not change the value of stock already on hand. An item group's price is its group price (a group price of 0 sells at 0)<?= ItemGroups::adopt() ? '' : '; while Adopt the Group Price is off the groups sell at their items\' prices' ?>.</p>
 </form>
 <?php
 layout_end();

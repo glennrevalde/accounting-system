@@ -2684,3 +2684,61 @@ tr.gv-stock-row td:first-child { box-shadow: inset 3px 0 0 #e0a030; }
   .rcpt-table .rc-type .rc-reg { display: inline; }
   .rcpt-table .rc-type .rc-reg::before { content: ", "; }
 }
+
+/* v53: the shift memo, the shift times and sales, and the notice when a terminal's open shift is not the cashier's own */
+.shift-notice { display: flex; gap: .5rem; align-items: flex-start; flex-wrap: wrap; font-size: .9rem; }
+.shift-notice .bi { margin-top: .15rem; }
+.shift-notice > span { flex: 1 1 18rem; }
+.shift-memo { font-size: .88rem; color: var(--ink-soft, #44505f); background: var(--surface-2, #f6f8fb); border: 1px solid var(--line-soft, #e6eaf0); border-radius: 8px; padding: .4rem .6rem; }
+.shift-memo .bi { color: #6b7684; margin-right: .2rem; }
+.shift-who .small { line-height: 1.25; }
+.shift-memo-cell { font-size: .8rem; color: var(--ink-soft, #44505f); min-width: 9rem; max-width: 16rem; white-space: normal; }
+.shift-memo-check { padding-top: 1.55rem; }
+.shift-facts .shift-fact-wide { grid-column: 1 / -1; }
+.shift-by-cashier td, .shift-by-cashier th { vertical-align: middle; }
+@media (max-width: 767.98px) { .shift-memo-check { padding-top: 0; } }
+
+/* v53: discounts and promos on the FB POS */
+.fb-disc-btn { border: 0; background: none; padding: .1rem 0 0; font-size: .75rem; color: var(--blue-deep, #0b5ed7); display: inline-flex; gap: .25rem; align-items: center; }
+.fb-disc-btn:hover { text-decoration: underline; }
+.fb-disc-btn.is-on { color: #9a3412; font-weight: 600; }
+.fb-line-disc { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; padding: .45rem .55rem; margin-top: -.1rem;
+  background: var(--surface-2, #f6f8fb); border: 1px solid var(--line-soft, #e6eaf0); border-radius: 8px; box-shadow: var(--inset, inset 0 1px 2px rgba(16,24,40,.05)); }
+.fb-line-disc[hidden] { display: none; }
+.fb-disc-label { font-size: .78rem; font-weight: 600; color: var(--ink-soft, #44505f); margin: 0; }
+.fb-disc-box { width: 9.5rem; }
+.fb-disc-box .form-control { font-variant-numeric: tabular-nums; }
+.fb-disc-need { font-size: .74rem; color: #9a6700; }
+.fb-line.has-disc .fb-line-amt { color: #9a3412; }
+.fb-line.is-promo { background: linear-gradient(90deg, rgba(25,135,84,.07), rgba(25,135,84,0)); border-radius: 8px; padding-left: .4rem; }
+.fb-promo-note { color: #146c43; font-weight: 600; }
+.fb-promo-qty { font-size: .82rem; font-weight: 650; color: #146c43; white-space: nowrap; }
+.fb-promo-list { line-height: 1.35; }
+.receipt .receipt-promo { font-size: .85em; font-style: italic; padding-left: .6em; }
+@media (max-width: 767.98px) {
+  .fb-promo-qty { grid-column: 2; grid-row: 1; }
+  .fb-line.is-promo > span:last-child { display: none; }
+  .fb-disc-box { width: 8.5rem; }
+}
+
+/* v53: Point of Sale > Promos */
+.promo-kind { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; }
+.promo-list td { vertical-align: middle; }
+.promo-state { font-size: .82rem; font-weight: 600; }
+.promo-state.is-running { color: #146c43; }
+.promo-state.is-inactive, .promo-state.is-ended { color: #6b7684; }
+.promo-state.is-not-started { color: #9a6700; }
+@media (max-width: 767.98px) {
+  .promo-list thead { display: none; }
+  .promo-list, .promo-list tbody { display: block; width: 100%; }
+  .promo-list tbody tr { display: grid; grid-template-columns: 1fr auto; gap: .15rem .75rem; padding: .7rem .85rem; border-bottom: 1px solid var(--line-soft, #e6eaf0); }
+  .promo-list tbody td { border: 0; padding: 0 !important; }
+  .promo-list .pr-c-name { grid-column: 1; }
+  .promo-list .pr-c-state { grid-column: 2; grid-row: 1; text-align: right; }
+  .promo-list .pr-c-to, .promo-list .pr-c-free, .promo-list .pr-c-runs { grid-column: 1 / -1; font-size: .84rem; }
+  .promo-list .pr-c-free::before { content: "Free: "; color: #6b7684; }
+  .promo-list .pr-c-to::before { content: "Counts: "; color: #6b7684; }
+  .promo-list .pr-c-used { grid-column: 1; text-align: left; font-size: .8rem; color: #6b7684; }
+  .promo-list .pr-c-used::before { content: "Sales: "; }
+  .promo-list .pr-c-act { grid-column: 2; text-align: right; }
+}

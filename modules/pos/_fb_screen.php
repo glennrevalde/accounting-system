@@ -35,6 +35,9 @@ if ($hasOther && count($tabs) > 1) {
 }
 $fbCount = count(array_filter($itemsJs, fn($i) => !empty($i['fb'])));
 $canMenu = Access::page('pos.fb_menu');
+// v53: the discounts of the FB POS (approved by a supervisor unless the cashier may approve) and the promos
+$fbCanApprove = Approval::may('pos.fb');
+$fbPromos = Promo::forJs();
 ?>
 <div class="fb-pos" id="fbPos">
   <section class="fb-menu" aria-label="Menu">
@@ -109,7 +112,8 @@ $canMenu = Access::page('pos.fb_menu');
         <div class="fb-change"><span>Change</span><strong id="tChange">0.00</strong></div>
         <div class="fb-change"><span>Balance due</span><strong id="tDue" class="text-danger">0.00</strong></div>
         <input class="form-control form-control-sm mt-2" name="memo" placeholder="Note (optional)" aria-label="Note">
-        <?= Approval::fields() ?>
+        <?php if ($fbPromos): ?><div class="fb-promo-list small text-muted mt-2"><i class="bi bi-gift"></i> Promos today: <?= h(implode('; ', array_map(fn($p) => $p['name'], $fbPromos))) ?></div><?php endif; ?>
+        <div id="fbApproval"><?= Approval::fields() ?></div>
         <div class="d-grid gap-2 mt-3">
           <button class="btn btn-success btn-lg fb-pay" type="submit" data-do="complete"><i class="bi bi-check2-circle"></i> Complete sale</button>
           <div class="btn-group">
@@ -162,6 +166,9 @@ $canMenu = Access::page('pos.fb_menu');
   let cart = <?= json_encode(array_values($initialCart)) ?>;
   const initialTenders = <?= json_encode($initialTenders) ?>;
   const negativeAllowed = <?= $negativeAllowed ? 'true' : 'false' ?>;
+  // v53: discounts on the order (a supervisor approves them unless the cashier may approve) and the promos of today
+  const canApprove = <?= $fbCanApprove ? 'true' : 'false' ?>;
+  const promos = <?= json_encode($fbPromos) ?>;
 
   // ---------------------------------------------------------------- the menu
   const tiles = document.getElementById('fbTiles');
@@ -230,6 +237,30 @@ $canMenu = Access::page('pos.fb_menu');
     else cart.push({item_id: it.id, qty: 1, price: price, disc: 0, dk: 'pct', uom: null, auto: true});
     render();
   }
+  // v53: the free items the order earns (the sale works them out again when it is saved)
+  function promoLines() {
+    if (!promos.length) return [];
+    const qty = {}, order = [];
+    cart.forEach((c) => {
+      const it = itemOf(c.item_id);
+      if (!it) return;
+      if (qty[it.id] === undefined) { qty[it.id] = 0; order.push(it.id); }
+      qty[it.id] += num(c.qty) * factorOf(it, c);
+    });
+    const out = {};
+    order.forEach((id) => {
+      const it = itemOf(id), q = qty[id];
+      const p = promos.find((x) => (x.to === 'item' && x.item === id) || (x.to === 'category' && x.cat && x.cat === it.cat) || x.to === 'all');
+      if (!p || !(p.buy > 0)) return;
+      const times = Math.floor(q / p.buy + 1e-7);
+      if (times < 1) return;
+      const gift = p.gift || id, k = p.id + ':' + gift;
+      if (!itemOf(gift)) return;
+      out[k] = out[k] || { promo: p, item: itemOf(gift), qty: 0 };
+      out[k].qty = r4(out[k].qty + times * p.free);
+    });
+    return Object.values(out);
+  }
   function lineAmount(c) {
     const gross = r2(num(c.qty) * num(c.price));
     return c.dk === 'amt' ? r2(gross - Math.min(Math.abs(num(c.disc)), gross)) : r2(gross * (1 - num(c.disc) / 100));
@@ -263,16 +294,28 @@ $canMenu = Access::page('pos.fb_menu');
       const amt = lineAmount(c);
       sub += amt; disc += gross - amt; tax += r2(amt * it.tax / 100); count += num(c.qty);
       const unit = (it.units || []).find(u => String(u.id) === String(c.uom));
+      const hasDisc = num(c.disc) > 0;
+      const open = hasDisc || c.dOpen;
       const row = document.createElement('div');
-      row.className = 'fb-line';
+      row.className = 'fb-line' + (hasDisc ? ' has-disc' : '');
       row.innerHTML = `<div class="fb-line-main"><div class="fb-line-name">${esc(it.name)}</div>
-          <div class="fb-line-sub">${fmt(num(c.price))}${unit ? ' per ' + esc(unit.code) : ' each'}${num(c.disc) ? ', less ' + (c.dk === 'amt' ? fmt(num(c.disc)) : esc(num(c.disc)) + '%') : ''}</div></div>
+          <div class="fb-line-sub">${fmt(num(c.price))}${unit ? ' per ' + esc(unit.code) : ' each'}${hasDisc ? ', less ' + (c.dk === 'amt' ? fmt(num(c.disc)) : esc(num(c.disc)) + '%') : ''}</div>
+          <button type="button" class="fb-disc-btn${hasDisc ? ' is-on' : ''}" aria-expanded="${open ? 'true' : 'false'}"><i class="bi bi-tag"></i> Discount</button></div>
         <div class="fb-step" role="group" aria-label="Quantity of ${esc(it.name)}">
           <button type="button" data-step="-1" aria-label="One less"><i class="bi bi-dash-lg"></i></button>
           <input value="${esc(r4(num(c.qty)))}" inputmode="decimal" aria-label="Quantity">
           <button type="button" data-step="1" aria-label="One more"><i class="bi bi-plus-lg"></i></button></div>
         <div class="fb-line-amt">${fmt(amt)}</div>
-        <button type="button" class="fb-line-rm" aria-label="Remove ${esc(it.name)}"><i class="bi bi-x-lg"></i></button>`;
+        <button type="button" class="fb-line-rm" aria-label="Remove ${esc(it.name)}"><i class="bi bi-x-lg"></i></button>
+        <div class="fb-line-disc"${open ? '' : ' hidden'}>
+          <label class="fb-disc-label" for="fbDisc${idx}">Discount</label>
+          <div class="input-group input-group-sm flex-nowrap fb-disc-box">
+            <input class="form-control form-control-sm text-end" id="fbDisc${idx}" data-k="disc" value="${hasDisc ? esc(num(c.disc)) : ''}" placeholder="0" inputmode="decimal">
+            <select class="form-select form-select-sm flex-grow-0 w-auto" data-k="dk" title="A percent of the line, or pesos off" aria-label="Kind of discount">
+              <option value="pct"${c.dk !== 'amt' ? ' selected' : ''}>%</option>
+              <option value="amt"${c.dk === 'amt' ? ' selected' : ''}>&#8369;</option></select></div>
+          ${canApprove ? '' : '<span class="fb-disc-need"><i class="bi bi-shield-lock"></i> A supervisor approves it</span>'}
+        </div>`;
       row.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => {
         c.qty = r4(num(c.qty) + num(b.dataset.step));
         if (c.qty <= 0) cart.splice(idx, 1);
@@ -282,8 +325,30 @@ $canMenu = Access::page('pos.fb_menu');
       q.addEventListener('change', () => { c.qty = r4(num(q.value)); if (c.qty <= 0) cart.splice(idx, 1); render(); });
       q.addEventListener('focus', () => q.select());
       row.querySelector('.fb-line-rm').addEventListener('click', () => { cart.splice(idx, 1); render(); });
+      row.querySelector('.fb-disc-btn').addEventListener('click', () => { c.dOpen = !open; render(); if (c.dOpen) { const d = document.getElementById('fbDisc' + idx); if (d) d.focus(); } });
+      const dIn = row.querySelector('[data-k="disc"]');
+      dIn.addEventListener('change', () => {
+        let v = Math.max(0, num(dIn.value));
+        if (c.dk !== 'amt') v = Math.min(100, v);
+        else v = Math.min(v, r2(num(c.qty) * num(c.price)));
+        c.disc = r4(v); c.dOpen = true; render();
+      });
+      row.querySelector('[data-k="dk"]').addEventListener('change', (e) => { c.dk = e.target.value; c.dOpen = true; render(); });
       lines.appendChild(row);
     });
+    // v53: the free items of the promos: sold at zero, with the note the receipt prints
+    promoLines().forEach((f) => {
+      const row = document.createElement('div');
+      row.className = 'fb-line is-promo';
+      row.innerHTML = `<div class="fb-line-main"><div class="fb-line-name">${esc(f.item.name)}</div>
+          <div class="fb-line-sub fb-promo-note"><i class="bi bi-gift"></i> Promo Free Item, ${esc(f.promo.name)}</div></div>
+        <div class="fb-promo-qty">${esc(r4(f.qty))} free</div>
+        <div class="fb-line-amt">${fmt(0)}</div><span></span>`;
+      lines.appendChild(row);
+    });
+    // a discount needs a supervisor: the approval box opens by itself
+    const box = document.querySelector('#fbApproval details.approval-box');
+    if (box && !canApprove && cart.some((c) => num(c.disc) > 0)) box.open = true;
     document.getElementById('fbLinesEmpty').hidden = cart.length > 0;
     const total = r2(sub + tax);
     document.getElementById('tSub').textContent = fmt(sub);

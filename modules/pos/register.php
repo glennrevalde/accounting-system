@@ -84,7 +84,7 @@ if ($a === 'receipt') {
       <hr class="my-1">
       <table class="w-100">
       <?php foreach ($lines as $l): ?>
-        <tr><td colspan="2"><?= h($l['description']) ?></td></tr>
+        <tr><td colspan="2"><?= h($l['description']) ?><?= !empty($l['promo_id']) ? '<div class="receipt-promo">' . h(Promo::NOTE) . '</div>' : '' ?></td></tr>
         <tr><td>&nbsp; <?= line_qty($l) ?> x <?= line_rate($l, false) ?><?= line_discount($l) !== '' ? ' less ' . line_discount($l) : '' ?></td><td class="text-end"><?= money($l['amount']) ?></td></tr>
       <?php endforeach; ?>
       </table>
@@ -206,16 +206,33 @@ if (is_post()) {
         if (!$rows) {
             fail('The cart is empty.');
         }
+        // v53: the FB POS promos: the free items the order earns, worked out again here, at a price of zero
+        if ($fbMode && Promo::ready()) {
+            $rows = array_merge($rows, Promo::freeRows($rows));
+        }
         $lines = parse_item_lines($rows, 'sales', ['customer_id' => $customerId, 'lots' => 'out', 'site_id' => $siteId, 'txn_id' => $recall ? (int)$recall['id'] : null]);
         foreach ($lines as &$l) {
             $l['site_id'] = $siteId;
         }
         unset($l);
         $need = price_checks($lines, $customerId);
+        // v53: on the FB POS every discount is approved by a supervisor (a user who may approve approves their own)
+        if ($fbMode) {
+            $discNames = [];
+            foreach ($lines as $l) {
+                if ((float)($l['discount_amount'] ?? 0) > 0.004 && empty($l['promo_id'])) {
+                    $code = ($l['group_role'] ?? '') === 'variance' ? (item_cache((int)$l['group_item_id'])['code'] ?? 'an item group') : (item_cache((int)$l['item_id'])['code'] ?? 'an item');
+                    $discNames[$code] = $code . ' (' . (($l['discount_kind'] ?? 'pct') === 'amt' || ($l['group_role'] ?? '') === 'variance' ? money($l['discount_amount']) . ' off' : pct($l['discount_pct']) . ' discount') . ')';
+                }
+            }
+            if ($discNames && !str_contains($need, 'discount')) {
+                $need = trim($need . ($need !== '' ? '; ' : '') . 'discount on ' . implode(', ', $discNames), '; ');
+            }
+        }
         $approver = Approval::check($pageKey, $need !== '', $need);   // v52: the FB POS has approval codes of its own
         if ($need !== '' && $approver) {
             foreach ($lines as $l) {
-                if ((float)$l['discount_pct'] > 0) {
+                if ((float)$l['discount_pct'] > 0 || ($fbMode && (float)($l['discount_amount'] ?? 0) > 0.004 && ($l['discount_kind'] ?? '') === 'amt' && !empty($l['item_id']))) {
                     Audit::log('pos_discount', 'pos', 'item', $l['item_id'], $l['description'], [
                         'reason' => ($l['discount_kind'] === 'amt' ? money($l['discount_amount']) . ' off' : pct($l['discount_pct']) . ' discount') . ' / ' . $need,
                         'approved_by' => $approver['username'], 'amount' => $l['discount_amount'],
@@ -346,7 +363,7 @@ $siteBox = count($posSites) > 1
 layout_start($fbMode ? 'FB POS' : 'POS Register', ['actions' => $siteBox
     . ' ' . ($terminals ? '<form method="get" class="d-flex gap-1"><input type="hidden" name="p" value="' . h($pageKey) . '"><select class="form-select form-select-sm" name="terminal" data-autosubmit>'
     . options(array_map(fn($t) => $t['code'] . ' - ' . $t['name'], $terminals), $terminal['id'] ?? null) . '</select></form>' : '')
-    . ' ' . page_link('pos.shifts', [], 'Shift & readings', 'btn-outline-secondary', 'clock')
+    . ' ' . page_link('pos.shifts', $fbMode ? ['back' => 'pos.fb'] : [], 'Shift & readings', 'btn-outline-secondary', 'clock')
     . ' ' . page_link('pos.receipts', [], 'Receipts / returns', 'btn-outline-secondary', 'receipt')
     . ($fbMode ? ' ' . page_link('pos.fb_menu', [], 'Menu & groups', 'btn-outline-secondary', 'grid-3x3-gap') : '')]);
 
@@ -356,10 +373,13 @@ if (!$terminal) {
     return;
 }
 if (!$shift) {
-    echo '<div class="alert alert-info">No shift is open on ' . h($terminal['name']) . '. ' . (Access::can('pos.shifts', 'create') ? '<a class="btn btn-sm btn-primary ms-2" href="' . h(url('pos.shifts')) . '">Open a shift</a>' : '') . '</div>';
+    echo '<div class="alert alert-info">No shift is open on ' . h($terminal['name']) . '. ' . (Access::can('pos.shifts', 'create') ? '<a class="btn btn-sm btn-primary ms-2" href="' . h(url('pos.shifts', $fbMode ? ['back' => 'pos.fb'] : [])) . '">Open a shift</a>' : '') . '</div>';
     layout_end();
     return;
 }
+
+// v53: selling on another cashier's shift, or on one left open from an earlier day, is said plainly
+echo Pos::shiftNotice($shift);
 
 $siteId = (int)$terminal['site_id'];
 // v35: the FB POS lists the items ticked for it (and any item already on a recalled or re-shown sale)
@@ -374,10 +394,12 @@ if ($fbMode) {
     if (($rid = gint('recall') ?: pint('recall_id'))) {
         $keepIds = array_merge($keepIds, array_map('intval', DB::column('SELECT item_id FROM transaction_lines WHERE txn_id = :t AND item_id IS NOT NULL', ['t' => $rid])));
     }
+    // v53: the items a promo gives free, so the order can show them
+    $keepIds = array_merge($keepIds, Promo::giftIds());
     [$kin, $fbParams] = DB::in('fbk', array_values(array_unique(array_filter($keepIds))) ?: [0]);
     $fbWhere = " AND (i.fb_pos = 1 OR i.id IN $kin)";
 }
-$items = DB::all("SELECT i.id, i.code, i.barcode, i.name, i.sales_price, i.item_type, i.tax_code_id, COALESCE(t.rate,0) AS tax_rate,
+$items = DB::all("SELECT i.id, i.code, i.barcode, i.name, i.sales_price, i.item_type, i.tax_code_id, i.category_id, COALESCE(t.rate,0) AS tax_rate,
                          COALESCE(s.qty_on_hand,0) AS on_hand" . ($fbMode ? ', i.fb_pos, i.fb_group_id, i.fb_sort, i.image_file' : '') . "
                     FROM items i LEFT JOIN tax_codes t ON t.id = i.tax_code_id
                     LEFT JOIN item_site_stock s ON s.item_id = i.id AND s.site_id = :s
@@ -415,12 +437,13 @@ $itemsJs = array_map(function ($r) use ($itemUnits, $taxRates, $adoptGroup, $fbM
         $row['grp'] = (int)($r['fb_group_id'] ?? 0);
         $row['img'] = FbPos::imageUrl($r);
         $row['ini'] = FbPos::initials((string)$r['name']);
+        $row['cat'] = (int)($r['category_id'] ?? 0);
     }
     if ($r['item_type'] === 'group') {
-        // an item group: sold at its group price (or, with "Adopt the Group Price" off or no group price, at the prices of its items)
+        // an item group: sold at its group price, zero included (with "Adopt the Group Price" off, at the prices of its items)
         $row['group'] = true;
         $row['members'] = array_map(fn($m) => [(int)$m['id'], (float)$m['member_qty']], ItemGroups::members((int)$r['id']));
-        $row['own'] = $adoptGroup && (float)$r['sales_price'] > 0;
+        $row['own'] = $adoptGroup;   // v53: the group price is followed, zero included
         // v50: the fixed prices typed for the group on the price levels count as they do for any item
         $row['lvl'] = $adoptGroup;
         $row['price'] = ItemGroups::price((int)$r['id'], null);
@@ -452,6 +475,9 @@ $recallId = gint('recall') ?: pint('recall_id');
 $initialCart = [];
 if ($recallId && ($r = Txn::load($recallId)) && $r['status'] === 'suspended') {
     foreach ((ItemGroups::ready() ? ItemGroups::collapse(Txn::lines($recallId)) : Txn::lines($recallId)) as $l) {
+        if (!empty($l['promo_id'])) {
+            continue;   // v53: a promo's free item comes back by itself
+        }
         if (!empty($l['_group'])) {
             $initialCart[] = ['item_id' => (int)$l['item_id'], 'qty' => (float)$l['group_qty'], 'price' => (float)$l['group_rate'], 'uom' => null,
                 'dk' => 'amt', 'disc' => (float)$l['discount_amount']];

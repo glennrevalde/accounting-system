@@ -12,8 +12,9 @@ declare(strict_types=1);
  * for that item on that level (a row in price_level_items).
  *
  * v50: item groups are set here too, just like an inventory part: the default price is the group price, and each
- * price level takes its percentage of it or a fixed price for the group. A group with no group price sells at the
- * prices of its items, so its empty boxes show those (on each level, the items' prices on that level).
+ * price level takes its percentage of it or a fixed price for the group. v53: with Adopt the Group Price on, a group
+ * price of 0 is a price (the group sells at 0); with it off the groups sell at the prices of their items, so a group
+ * with no group price shows those in its empty boxes (on each level, the items' prices on that level).
  */
 
 $pageKey = 'inv.set_prices';
@@ -72,6 +73,8 @@ if ($ids) {
 
 // v50: item groups: how many items each has, and for a group with no group price of its own the prices it sells at
 // (its items at their prices: the standard ones, and on each level the items' prices on that level)
+// v53: with "Adopt the Group Price" on, a group price of 0 is a price like any other (the group sells at 0)
+$adoptGroup = ItemGroups::adopt();
 $groupInfo = [];
 foreach ($items as $it) {
     if ($it['item_type'] !== 'group') {
@@ -79,7 +82,7 @@ foreach ($items as $it) {
     }
     $gid = (int)$it['id'];
     $info = ['n' => count(ItemGroups::members($gid)), 'cons' => null, 'lv' => []];
-    if ((float)$it['sales_price'] <= 0) {
+    if (!$adoptGroup && (float)$it['sales_price'] <= 0) {
         $info['cons'] = ItemGroups::consolidatedAtLevel($gid, null);
         foreach ($levels as $lv) {
             $info['lv'][(int)$lv['id']] = ItemGroups::consolidatedAtLevel($gid, (int)$lv['id']);
@@ -87,7 +90,6 @@ foreach ($items as $it) {
     }
     $groupInfo[$gid] = $info;
 }
-$adoptGroup = ItemGroups::adopt();
 
 function sp_level_price(float $base, array $level): float
 {

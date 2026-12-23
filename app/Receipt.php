@@ -92,6 +92,9 @@ final class Receipt
             foreach (self::wrap((string)$l['description'], $w) as $part) {
                 $o[] = ['op' => 'text', 'text' => $part];
             }
+            if (!empty($l['promo_id'])) {
+                $o[] = ['op' => 'text', 'text' => '  ' . Promo::NOTE];   // v53: a promo's free item
+            }
             $qty = trim(strip_tags(line_qty($l)));
             $rate = line_rate($l, false);
             $disc = trim(strip_tags(line_discount($l)));

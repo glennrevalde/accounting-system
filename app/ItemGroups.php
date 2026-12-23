@@ -89,8 +89,8 @@ final class ItemGroups
     }
 
     /**
-     * The price of one group on a sale: its group price (with the customer's price level) when "Adopt the Group Price"
-     * is on and the group has one, otherwise the consolidated price.
+     * The price of one group on a sale: its group price (with the customer's price level), zero included, when "Adopt
+     * the Group Price" is on, otherwise the consolidated price.
      */
     public static function price(int $groupId, ?int $customerId = null): float
     {
@@ -100,7 +100,8 @@ final class ItemGroups
     /**
      * v50: the price of one group on a price level, as an inventory part's: with "Adopt the Group Price" on, the fixed
      * price typed for the group on the level (Set Item Prices and Levels, or the group's own form), else the level's
-     * percentage of the group price; a group with no group price and no fixed price sells at its items' prices.
+     * percentage of the group price. v53: a group price of zero is followed too (before, it sold at its items' prices);
+     * with "Adopt the Group Price" off a group sells at its items' prices.
      */
     public static function priceAtLevel(int $groupId, ?int $levelId): float
     {
@@ -111,9 +112,8 @@ final class ItemGroups
             if ($custom !== null) {
                 return $custom;
             }
-            if ($own > 0) {
-                return Lookup::levelPriceById($groupId, $own, $levelId);
-            }
+            // v53: the group price is followed, zero included (an add-on given with a meal sells at 0)
+            return Lookup::levelPriceById($groupId, $own, $levelId);
         }
         return self::consolidatedAtLevel($groupId, $levelId);
     }
@@ -241,6 +241,7 @@ final class ItemGroups
                     'customer_id' => null, 'customer_name' => null, 'vendor_name' => null, 'other_name' => null, 'source_line_id' => null, 'id' => null,
                     'group_ref' => $ref, 'group_item_id' => $gid, 'group_qty' => $gq, 'group_rate' => (float)($l['group_rate'] ?? 0),
                     '_group' => true, '_members' => [], '_variance' => null, 'group_line_ids' => '', 'group_src_ids' => '',
+                    'promo_id' => $l['promo_id'] ?? null,
                 ];
                 $at[$ref] = array_key_last($out);
             }

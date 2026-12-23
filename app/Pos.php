@@ -47,6 +47,49 @@ final class Pos
         return " AND COALESCE($alias.pos_screen, 'register') = :$param";
     }
 
+    /** v53: is there a memo on the shifts (the database update has been run)? */
+    public static function memoReady(): bool
+    {
+        static $ok = null;
+        if ($ok === null) {
+            try {
+                DB::value('SELECT COUNT(memo) FROM pos_shifts WHERE 1 = 0');
+                $ok = true;
+            } catch (Throwable $e) {
+                $ok = false;
+            }
+        }
+        return $ok;
+    }
+
+    /**
+     * v53: a warning for the cashier when the shift open on the terminal is not their own, or was left open from an
+     * earlier day. The sales of a terminal go to its open shift, whoever opened it, so a cashier who sells on another
+     * cashier's shift (or on one never closed) sees their sales in that shift and in its closing, not in their own.
+     * Returns the HTML of the warning, or ''.
+     */
+    public static function shiftNotice(?array $shift): string
+    {
+        if (!$shift) {
+            return '';
+        }
+        $mine = (int)$shift['cashier_id'] === (int)Auth::id();
+        $stale = (string)$shift['business_date'] < date('Y-m-d', strtotime('-1 day'));
+        if ($mine && !$stale) {
+            return '';
+        }
+        $who = (string)($shift['full_name'] ?? DB::value('SELECT full_name FROM users WHERE id = :id', ['id' => $shift['cashier_id']]));
+        $msg = $mine
+            ? 'Your shift on this terminal was opened on business date ' . fdate($shift['business_date']) . ' and was never closed.'
+            : 'The shift open on this terminal is ' . $who . '\'s, opened ' . fdatetime($shift['opened_at']) . ' (business date ' . fdate($shift['business_date']) . ').';
+        $msg .= ' Every sale made now is counted in that shift and in its closing' . ($mine ? '' : ', not in a shift of your own') . '.';
+        $fix = $stale
+            ? ' Close it on Shifts, Cash Drops & Readings, then open the shift for today.'
+            : ' To have a shift of your own, that shift is closed first and you open yours.';
+        return '<div class="alert alert-warning shift-notice"><i class="bi bi-exclamation-triangle"></i> <span>' . h($msg . $fix) . '</span>'
+            . (Access::page('pos.shifts') ? ' <a class="alert-link" href="' . h(url('pos.shifts')) . '">Shifts, Cash Drops &amp; Readings</a>' : '') . '</div>';
+    }
+
     /** Terminals the current user may use */
     public static function terminals(): array
     {
